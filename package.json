@@ -1,0 +1,15 @@
+{
+  "name": "sloth",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Drive Claude Code from your phone — review and steer claude CLI sessions from anywhere.",
+  "type": "module",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "license": "AGPL-3.0-or-later",
+  "dependencies": {
+    "node-pty": "^1.1.0"
+  }
+}

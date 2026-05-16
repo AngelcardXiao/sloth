@@ -1,0 +1,14 @@
+# deps
+node_modules/
+
+# runtime / local
+*.log
+*.log.err
+.liedown-uploads/
+.liedown-work/
+
+# editor / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

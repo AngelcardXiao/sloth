@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sloth">
+<meta name="theme-color" content="#0f1115">
+<title>Sloth</title>
+<style>
+  :root { color-scheme: dark; --bg:#0f1115; --panel:#181b22; --line:#2a2f3a; --fg:#e8eaf0; --dim:#9aa3b2; --me:#1f3a5f; --acc:#7cc4ff; --warn:#ffc24a; --ok:#62d27a; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; padding:0; background:var(--bg); color:var(--fg); font:18px/1.5 -apple-system,system-ui,"Segoe UI",sans-serif; }
+  /* 100dvh is the pre-JS fallback; JS overrides body height from visualViewport.height,
+     because iOS (esp. home-screen standalone PWAs) can resolve dvh larger than the actually
+     visible area, pushing the footer — and the textarea — off the bottom of the screen. */
+  body { height:100dvh; display:flex; flex-direction:column; overflow:hidden; }
+  header { flex:0 0 auto; padding:calc(8px + env(safe-area-inset-top)) 10px 8px; background:var(--panel); border-bottom:1px solid var(--line); }
+  #tabs { display:flex; gap:8px; overflow-x:auto; -webkit-overflow-scrolling:touch; }
+  .tab { flex:0 0 auto; padding:8px 14px; border-radius:999px; background:var(--bg); border:1px solid var(--line); color:var(--dim); font-size:16px; white-space:nowrap; }
+  .tab.on { color:var(--fg); border-color:var(--acc); }
+  .tab .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; vertical-align:middle; background:var(--dim); }
+  .tab.running .dot { background:var(--ok); } .tab.exited .dot { background:#555; }
+  .tab.add { color:var(--acc); border-style:dashed; }
+  #log { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; padding:14px 12px 6px; display:flex; flex-direction:column; gap:12px; }
+  .turn { max-width:88%; padding:10px 13px; border-radius:14px; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .turn.user { align-self:flex-end; background:var(--me); border-bottom-right-radius:4px; }
+  .turn.assistant { align-self:flex-start; background:var(--panel); border:1px solid var(--line); border-bottom-left-radius:4px; }
+  .turn .ts { font-size:12px; color:var(--dim); opacity:.65; margin-bottom:3px; }
+  /* Links inside chat text: tappable as one element even when the URL wraps across lines,
+     so the user never ends up copying half a broken link. */
+  .turn a { color:var(--acc); word-break:break-all; }
+  .tools { margin-top:8px; display:flex; flex-direction:column; gap:5px; }
+  .tool { font:13px/1.35 ui-monospace,Menlo,Consolas,monospace; color:var(--dim); background:#0c0e12; border:1px solid var(--line); border-radius:7px; padding:5px 8px; overflow-wrap:anywhere; }
+  .tool b { color:var(--acc); font-weight:600; }
+  .note { color:var(--dim); text-align:center; margin:0 auto; padding:0 20px 12px; max-width:32em; width:100%; }
+  .note b { color:var(--acc); }
+  .note form { margin-top:10px; display:flex; gap:8px; }
+  .note input { flex:1; padding:10px 12px; border-radius:10px; background:var(--bg); border:1px solid var(--line); color:var(--fg); font:16px/1.4 inherit; }
+  .note form button { padding:10px 16px; border:none; border-radius:10px; background:var(--acc); color:#06223b; font-weight:700; }
+  .note .projs { margin-top:14px; display:flex; flex-direction:column; gap:8px; text-align:left; }
+  .note .projs button { display:block; width:100%; padding:11px 13px; border-radius:11px; background:var(--bg); border:1px solid var(--line); color:var(--fg); font:16px/1.3 inherit; }
+  .note .projs button:active { border-color:var(--acc); }
+  .note .projs .p-name { font-weight:600; }
+  .note .projs .p-path { display:block; font-size:12px; color:var(--dim); margin-top:2px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .note .or { margin:16px 0 2px; font-size:13px; color:var(--dim); }
+  /* ---- generic task: a primary CTA on the new-session screen + the in-screen form
+     (intent + attachments + actions) for creating one. The CTA uses var(--acc) so it
+     auto-recolors per theme; the form reuses .note's centered narrow column. ---- */
+  .generic-cta { margin-bottom:14px; }
+  .generic-btn { width:100%; padding:14px 16px; border-radius:12px; background:var(--acc); color:var(--bg); font-size:16px; font-weight:700; border:none; line-height:1.35; }
+  .generic-help { color:var(--dim); font-size:14px; margin:6px 0 12px; text-align:left; }
+  .generic-intent { width:100%; padding:12px; border-radius:11px; background:var(--bg); border:1px solid var(--line); color:var(--fg); font:16px/1.4 inherit; resize:vertical; min-height:110px; box-sizing:border-box; }
+  .generic-files { display:flex; flex-direction:column; gap:6px; margin:10px 0; }
+  .generic-file { display:flex; gap:8px; align-items:center; padding:7px 10px; background:var(--bg); border:1px solid var(--line); border-radius:9px; font-size:14px; text-align:left; }
+  .generic-file .nm { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .generic-file .sz { color:var(--dim); font-size:12px; flex:0 0 auto; }
+  .generic-file .rm { background:transparent; border:none; color:var(--dim); font-size:16px; padding:2px 6px; }
+  .generic-actions { display:flex; gap:8px; margin-top:10px; }
+  .generic-attach { flex:1; padding:11px; border-radius:11px; background:var(--bg); border:1px solid var(--line); color:var(--fg); font:15px/1.3 inherit; }
+  .generic-go { flex:1; padding:11px; border-radius:11px; background:var(--acc); border:none; color:var(--bg); font:15px/1.3 inherit; font-weight:700; }
+  .generic-go:disabled { opacity:.5; }
+  footer { flex:0 0 auto; padding:8px 10px calc(8px + env(safe-area-inset-bottom)); background:var(--panel); border-top:1px solid var(--line); }
+  #keys { display:flex; gap:6px; margin-bottom:7px; overflow-x:auto; -webkit-overflow-scrolling:touch; }
+  #keys button { flex:0 0 auto; padding:7px 11px; border-radius:8px; background:var(--bg); border:1px solid var(--line); color:var(--dim); font-size:14px; }
+  #keys button[data-act] { color:var(--acc); border-color:#39505f; }
+  #bar { display:flex; gap:8px; align-items:flex-end; }
+  #msg { flex:1; resize:none; height:46px; max-height:120px; padding:11px 12px; border-radius:12px; background:var(--bg); border:1px solid var(--line); color:var(--fg); font:18px/1.35 inherit; }
+  #send { flex:0 0 auto; align-self:stretch; min-width:62px; border:none; border-radius:12px; background:var(--acc); color:#06223b; font-size:18px; font-weight:700; }
+  #send:disabled { opacity:.4; }
+  #toast { position:fixed; left:50%; bottom:calc(96px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:#000a; color:#fff; padding:8px 14px; border-radius:10px; font-size:15px; opacity:0; transition:opacity .2s; pointer-events:none; max-width:90vw; }
+  #toast.show { opacity:1; }
+  /* artifact bar — appears above the footer when the session produced a previewable file / local URL */
+  #artbar { flex:0 0 auto; display:none; gap:8px; padding:7px 10px; background:#12161d; border-top:1px solid var(--line); overflow-x:auto; -webkit-overflow-scrolling:touch; }
+  #artbar.show { display:flex; }
+  #artbar button { flex:0 0 auto; max-width:62vw; padding:7px 12px; border-radius:8px; background:var(--bg); border:1px solid var(--acc); color:var(--acc); font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #artbar button.clr { color:var(--dim); border-color:var(--line); padding:7px 10px; }
+
+  /* ---- waiting indicator: a session blocked on the user (permission / input prompt), surfaced
+     via the Notification hook → status file → server. Pulsing amber dot on the tab + a banner. ---- */
+  .tab.waiting { border-color:var(--warn); color:var(--fg); }
+  .tab.waiting .dot { background:var(--warn); animation:liedown-pulse 1.05s ease-in-out infinite; }
+  @keyframes liedown-pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:.3;transform:scale(.78)} }
+  #wait { flex:0 0 auto; padding:9px 12px; background:#3a2e12; color:var(--warn); border-top:1px solid #5a4a1f; font-size:14.5px; line-height:1.45; }
+  #wait[hidden] { display:none; }
+  #wait b { color:#ffd98a; }
+
+  /* ---- in-app preview lightbox (video / audio / image) ---- */
+  #viewer { position:fixed; inset:0; z-index:30; background:rgba(0,0,0,.92); display:flex; flex-direction:column;
+    padding:calc(8px + env(safe-area-inset-top)) 0 calc(8px + env(safe-area-inset-bottom)); }
+  #viewer[hidden] { display:none; }
+  #viewer-stage { flex:1 1 auto; min-height:0; display:flex; align-items:center; justify-content:center; padding:8px 12px; }
+  #viewer-stage video, #viewer-stage audio, #viewer-stage img {
+    max-width:100%; max-height:100%; width:auto; height:auto; display:block; border-radius:12px;
+    background:#000; box-shadow:0 12px 44px #000c; }
+  #viewer-stage audio { width:min(92vw, 520px); }
+  #viewer-bar { flex:0 0 auto; display:flex; align-items:center; gap:10px; padding:6px 14px 0; color:#ededee; font-size:14px; }
+  #viewer-label { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:#cfcfd2; }
+  #viewer-bar button { flex:0 0 auto; min-width:42px; height:42px; border-radius:11px; border:1px solid #2c2c30;
+    background:#141416; color:#ededee; font-size:18px; line-height:1; }
+  #viewer-bar button:active { background:#1f1f23; }
+  [data-theme="glass"] #viewer { background:rgba(0,0,0,.78); -webkit-backdrop-filter:saturate(170%) blur(28px); backdrop-filter:saturate(170%) blur(28px); }
+  [data-theme="glass"] #viewer-bar button { background:rgba(118,118,128,.22); border:none; color:#fff; border-radius:14px; }
+  [data-theme="glow"] #viewer-bar button { border-color:#1f4350; color:#9fe7f1; }
+
+  /* ---- theme picker menu ---- */
+  #thememenu { position:fixed; right:10px; bottom:calc(108px + env(safe-area-inset-bottom)); z-index:20;
+    background:var(--panel); border:1px solid var(--line); border-radius:13px; padding:6px; display:flex; flex-direction:column; gap:3px;
+    box-shadow:0 10px 34px #0009; }
+  #thememenu[hidden] { display:none; }
+  #thememenu button { padding:10px 18px; border:none; background:transparent; color:var(--fg); font:16px/1 inherit; border-radius:9px; text-align:left; white-space:nowrap; }
+  #thememenu button:active { background:var(--bg); }
+
+  /* ================= THEMES =================
+     A theme = a small set of CSS-var overrides (+ a few structural tweaks) on :root[data-theme=…].
+     Base (no data-theme, == "default") is the slate look in :root above. Type stays on the system
+     stack on purpose — SF Pro / SF Mono on iPhone is already clean and premium, and never fails to
+     load over a flaky tunnel (we dropped the webfont link for exactly that reason). */
+
+  /* —— Minimal · Ink (mono): near-black, grayscale, generous bubbles, one near-white accent only on
+        the send button. Quiet hairlines instead of borders; type does the work. —— */
+  :root[data-theme="mono"] { --bg:#0a0a0b; --panel:#141416; --line:#26262a; --fg:#ededee; --dim:#8a8a90; --me:#1c1c1f; --acc:#d6d6d8; --warn:#e0b341; --ok:#7bbf8a; }
+  [data-theme="mono"] .turn { border-radius:13px; }
+  [data-theme="mono"] .turn.user { background:#1c1c1f; border:1px solid #2c2c30; color:#fff; }
+  [data-theme="mono"] .turn.assistant { background:transparent; border:none; box-shadow:inset 0 0 0 1px #ffffff0c; }
+  [data-theme="mono"] .tool { background:#0e0e10; border-color:#222226; }
+  [data-theme="mono"] .tab { border-radius:9px; }
+  [data-theme="mono"] .tab.on { background:#1c1c1f; color:#fff; border-color:#34343a; box-shadow:inset 0 1px 0 #ffffff12; }
+  [data-theme="mono"] #send { background:#ededee; color:#0a0a0b; font-weight:700; border-radius:11px; }
+  [data-theme="mono"] #keys button { border-radius:9px; }
+  [data-theme="mono"] #keys button[data-act] { color:#cfcfd2; border-color:#34343a; }
+  [data-theme="mono"] #artbar button { border-color:#34343a; color:#cfcfd2; }
+
+  /* —— Glow · Cyan (glow): true-black, 1px hairlines, a single luminous cyan that glows only on the
+        active tab, the send button, and the focused input. Terminal / Raycast energy — not stark. —— */
+  :root[data-theme="glow"] { --bg:#000000; --panel:#0c0d10; --line:#1c1f26; --fg:#e9ecf1; --dim:#7e8794; --me:#0e2533; --acc:#34d2e8; --warn:#ffc24a; --ok:#3ddc97; }
+  [data-theme="glow"] header, [data-theme="glow"] footer, [data-theme="glow"] #artbar, [data-theme="glow"] #wait { background:#06070a; }
+  [data-theme="glow"] .turn { border-radius:11px; }
+  [data-theme="glow"] .turn.user { background:#0e2533; border:1px solid #1d4456; color:#dff4f8; }
+  [data-theme="glow"] .turn.assistant { background:#0c0d10; border-color:#1c1f26; box-shadow:inset 0 0 0 1px #ffffff06; }
+  [data-theme="glow"] .turn a { color:#5fe0f2; }
+  [data-theme="glow"] .tool { background:#08090c; border-color:#1c1f26; color:#8b94a1; }
+  [data-theme="glow"] .tool b { color:#34d2e8; }
+  [data-theme="glow"] .tab { border-radius:8px; }
+  [data-theme="glow"] .tab.on { color:#fff; border-color:#34d2e8; box-shadow:0 0 0 1px #34d2e855, 0 0 14px -4px #34d2e8; }
+  [data-theme="glow"] #send { background:#0c2a33; color:#7fe9f7; border:1px solid #34d2e8; box-shadow:0 0 16px -5px #34d2e8; font-weight:600; }
+  [data-theme="glow"] #msg:focus { border-color:#34d2e8; box-shadow:0 0 0 1px #34d2e833; outline:none; }
+  [data-theme="glow"] #keys button[data-act] { color:#9fe7f1; border-color:#1f4350; }
+  [data-theme="glow"] #artbar button { border-color:#1f4350; color:#9fe7f1; }
+
+  /* —— Glass · Float (glass): Apple-material take. Translucent blurred bars with the chat scrolling
+        *behind* them (the JS glassLayout() overlaps #log under header/footer), a thin specular
+        highlight on the bars' content edge, iOS dark system colors, big bubble radii, a single blue
+        accent. The only theme that restructures layout — gated entirely to data-theme="glass". —— */
+  :root[data-theme="glass"] { --bg:#000000; --panel:#1c1c1e; --line:#3a3a3c; --fg:#ffffff; --dim:rgba(235,235,245,.6); --me:#0a84ff; --acc:#0a84ff; --warn:#ffd60a; --ok:#30d158; }
+  [data-theme="glass"] body { letter-spacing:-.012em; }
+  [data-theme="glass"] header, [data-theme="glass"] footer, [data-theme="glass"] #artbar, [data-theme="glass"] #wait {
+    position:relative; z-index:2; background:rgba(30,30,34,.5);
+    -webkit-backdrop-filter:saturate(190%) blur(26px); backdrop-filter:saturate(190%) blur(26px); border-color:rgba(255,255,255,.08); }
+  [data-theme="glass"] header { box-shadow:inset 0 -.5px 0 rgba(255,255,255,.14); }
+  [data-theme="glass"] footer { box-shadow:inset 0 .5px 0 rgba(255,255,255,.14); }
+  [data-theme="glass"] #artbar, [data-theme="glass"] #wait { box-shadow:inset 0 .5px 0 rgba(255,255,255,.11); }
+  /* A faint ambient glow at the top & bottom of the chat — gives the blurred bars something with
+     colour to frost (a pure-black backdrop blurs to pure black, i.e. looks like a solid bar). The
+     gradient is painted on #log's padding-box, so it stays put while the conversation scrolls. */
+  [data-theme="glass"] #log { position:relative; z-index:1;
+    background:
+      radial-gradient(150% 46% at 50% 0%,   #11253c 0%, transparent 68%),
+      radial-gradient(150% 38% at 50% 100%, #0d1a2c 0%, transparent 68%),
+      #000; }
+  [data-theme="glass"] .turn { border-radius:19px; }
+  [data-theme="glass"] .turn.user { color:#fff; border-bottom-right-radius:5px; }
+  [data-theme="glass"] .turn.assistant { background:#2c2c2e; border:none; border-bottom-left-radius:5px; }
+  [data-theme="glass"] .turn a { color:#64d2ff; }
+  [data-theme="glass"] .tool { background:rgba(118,118,128,.14); border:none; color:rgba(235,235,245,.7); }
+  [data-theme="glass"] .tool b { color:#64d2ff; }
+  [data-theme="glass"] .tab { border-radius:999px; }
+  [data-theme="glass"] .tab.on { background:#0a84ff; color:#fff; border-color:#0a84ff; }
+  [data-theme="glass"] .tab.on .dot { background:#fff; }
+  [data-theme="glass"] #msg { background:rgba(118,118,128,.18); border:none; border-radius:19px; }
+  [data-theme="glass"] #send { background:#0a84ff; color:#fff; border-radius:19px; font-weight:600; }
+  [data-theme="glass"] #keys button { background:rgba(118,118,128,.18); border:none; color:rgba(235,235,245,.75); }
+  [data-theme="glass"] #keys button[data-act] { color:#0a84ff; }
+  [data-theme="glass"] #artbar button { background:rgba(118,118,128,.18); border:none; color:#0a84ff; }
+  [data-theme="glass"] #artbar button.clr { color:rgba(235,235,245,.6); }
+  [data-theme="glass"] #thememenu { background:rgba(30,30,32,.72); -webkit-backdrop-filter:saturate(180%) blur(24px); backdrop-filter:saturate(180%) blur(24px); border-color:rgba(255,255,255,.1); }
+</style>
+</head>
+<body>
+<header><div id="tabs"></div></header>
+<main id="log"></main>
+<div id="wait" hidden></div>
+<div id="artbar"></div>
+<footer>
+  <div id="keys">
+    <button data-act="reload" data-i18n="key.reload" data-i18n-title="tip.reload"></button>
+    <button data-act="kill" data-i18n="key.close" data-i18n-title="tip.close"></button>
+    <button data-act="attach" data-i18n="key.photo" data-i18n-title="tip.photo"></button>
+    <button data-act="theme" data-i18n="key.theme" data-i18n-title="tip.theme"></button>
+    <button data-act="lang" data-i18n="key.lang" data-i18n-title="tip.lang"></button>
+    <button data-key="enter">⏎ Enter</button>
+    <button data-key="escape">⎋ Esc</button>
+    <button data-key="ctrl-c" data-i18n="key.break"></button>
+    <button data-key="up">▲</button>
+    <button data-key="down">▼</button>
+    <button data-key="shift-tab" data-i18n="key.mode"></button>
+  </div>
+  <div id="bar">
+    <textarea id="msg" data-i18n-ph="msg.ph"></textarea>
+    <button id="send" data-i18n="send"></button>
+  </div>
+</footer>
+<input type="file" id="file" accept="image/*" hidden>
+<!-- In-app preview lightbox for previewable artifacts (video / audio / image).
+     PDFs and HTML still open externally since OS viewers handle them better. -->
+<div id="viewer" hidden role="dialog" aria-modal="true">
+  <div id="viewer-stage"></div>
+  <div id="viewer-bar">
+    <span id="viewer-label"></span>
+    <button id="viewer-ext" data-i18n-title="tip.viewerExt">↗</button>
+    <button id="viewer-close" data-i18n-title="tip.viewerClose">✕</button>
+  </div>
+</div>
+<div id="thememenu" hidden>
+  <button data-theme="default" data-i18n="theme.default"></button>
+  <button data-theme="mono" data-i18n="theme.mono"></button>
+  <button data-theme="glow" data-i18n="theme.glow"></button>
+  <button data-theme="glass" data-i18n="theme.glass"></button>
+</div>
+<div id="toast"></div>
+<script>
+const $ = (s) => document.querySelector(s);
+const tabsEl = $('#tabs'), logEl = $('#log'), msgEl = $('#msg'), sendEl = $('#send'), toastEl = $('#toast');
+const artbarEl = $('#artbar'), waitEl = $('#wait');
+
+// ---- i18n: English-primary, Chinese optional. Every user-facing string lives here under a
+// key; static markup carries data-i18n / data-i18n-title / data-i18n-ph attributes and JS
+// builds dynamic strings through t(). The 🌐 key toggles language; the choice is persisted. ----
+const I18N = {
+  en: {
+    'key.reload': '⟳ Reload',  'key.close': '✕ Close',  'key.photo': '📷 Photo',
+    'key.theme': '🎨 Theme',   'key.lang': '🌐 中文',   'key.break': '⌃C Break',  'key.mode': '⇧⇥ Mode',
+    'tip.reload': 'Reload this page',         'tip.close': 'Close the current session',
+    'tip.photo': 'Send a photo to claude',    'tip.theme': 'Change the look',
+    'tip.lang': 'Switch language',            'tip.viewerExt': 'Open in the system browser',
+    'tip.viewerClose': 'Close',               'tip.artClear': 'Clear this list (new items reappear on their own)',
+    'msg.ph': "Say something… (your phone's voice keyboard works fine here)",
+    'send': 'Send',
+    'theme.default': 'Default · Slate', 'theme.mono': 'Minimal · Ink',
+    'theme.glow': 'Glow · Cyan',        'theme.glass': 'Glass · Float',
+    'toast.theme': 'Theme: {0}',        'toast.lang': 'Language: English',
+    'newSession.title': 'Start a new session',     'newSession.empty': 'No sessions yet',
+    'newSession.none': 'No sessions yet',
+    'newSession.orProject': '— or open a project session —',
+    'newSession.pathPh': 'Project directory — paste the full path',
+    'newSession.openBtn': 'Open',
+    'newSession.orRecent': '— or pick a recent one —',
+    'generic.cta': '✨ Generic task',
+    'generic.ctaSub': 'Edit a video / process images / look things up / anything',
+    'generic.title': '✨ Generic task',
+    'generic.help': 'Say what you need (voice keyboard is fine). Add any video / image / PDF / file below with "📎 Attach". The AI stays quiet while it works; when it is done, the finished files pop up in the artifact bar.',
+    'generic.intentPh': 'e.g. Trim the first 5 seconds off this video, add a title caption, export it vertical 9:16',
+    'generic.attach': '📎 Attach',  'generic.start': 'Start',
+    'generic.startingSession': 'Starting session…',
+    'generic.uploading': 'Uploading {0}/{1}…',
+    'generic.tellingAI': 'Telling the AI to start…',
+    'tabs.add': '＋ New session',
+    'log.silent': 'This session has not spoken yet.<br>Send it a first instruction below.',
+    'wait.title': 'This session is waiting for you',
+    'wait.tail': 'tap ⏎ to approve / ⎋ to cancel below, or just type back to it',
+    'err.noServer': "<b>Can't reach the server</b><br>Is <code>npm start</code> still running on the computer?<br>This page recovers on its own once it is back.",
+    'toast.sessionStarted': 'Session is up — waiting for it to speak…',
+    'toast.sessionFail': 'Failed to start session: {0}',
+    'toast.sayWhat': 'Say what you need first',
+    'toast.genericGo': 'Started — go watch a movie',
+    'toast.genericFail': 'Failed: {0}',
+    'toast.needSession': 'Start a session first ("＋ New session" above)',
+    'toast.needSessionShort': 'Start a session first',
+    'toast.noSelected': 'No session is selected',
+    'toast.imageOnly': 'Images only',
+    'toast.uploading': 'Uploading…',
+    'toast.photoUploaded': 'Photo uploaded: {0} — add a note, then send',
+    'toast.uploadFail': 'Upload failed: {0}',
+    'toast.closed': 'Closed',
+    'toast.closeFail': 'Failed to close: {0}',
+    'toast.sendFail': 'Send failed: {0}',
+    'confirm.kill': 'Close this session? The claude process running inside it will be terminated.',
+  },
+  zh: {
+    'key.reload': '⟳ 刷新',   'key.close': '✕ 关闭',   'key.photo': '📷 图片',
+    'key.theme': '🎨 样式',   'key.lang': '🌐 EN',     'key.break': '⌃C 中断',   'key.mode': '⇧⇥ 切模式',
+    'tip.reload': '重新载入这个页面',          'tip.close': '关闭当前 session',
+    'tip.photo': '上传图片给 claude',           'tip.theme': '换个外观样式',
+    'tip.lang': '切换语言',                     'tip.viewerExt': '在系统浏览器打开',
+    'tip.viewerClose': '关闭',                  'tip.artClear': '清空这个列表（有新的会自己再出现）',
+    'msg.ph': '说点什么…（手机语音键盘直接打进来）',
+    'send': '发送',
+    'theme.default': '标准 · 蓝灰', 'theme.mono': '极简 · 墨',
+    'theme.glow': '幽光 · 青',      'theme.glass': '毛玻璃 · 浮层',
+    'toast.theme': '样式：{0}',      'toast.lang': '语言：中文',
+    'newSession.title': '起一个新 session',    'newSession.empty': '还没有 session',
+    'newSession.none': '还没有 session',
+    'newSession.orProject': '— 或开一个项目 session —',
+    'newSession.pathPh': '项目目录（贴完整路径）',
+    'newSession.openBtn': '开',
+    'newSession.orRecent': '— 或选最近开过的 —',
+    'generic.cta': '✨ 通用任务',
+    'generic.ctaSub': '剪视频 / 处理图 / 查信息 / 任何事',
+    'generic.title': '✨ 通用任务',
+    'generic.help': '说一下要干啥（语音键盘也行）。要处理的视频 / 图 / PDF / 任何文件从下面"📎 加附件"加上。中间过程 AI 会保持安静，干完了 artbar 自动冒文件。',
+    'generic.intentPh': '比如：把这个视频前 5 秒剪掉，加个标题字幕，导出成竖版 9:16',
+    'generic.attach': '📎 加附件',  'generic.start': '开始',
+    'generic.startingSession': '起 session…',
+    'generic.uploading': '传 {0}/{1}…',
+    'generic.tellingAI': '让 AI 开始…',
+    'tabs.add': '＋ 新 session',
+    'log.silent': '这个 session 还没说话。<br>底下发第一条指令试试。',
+    'wait.title': '这个 session 在等你',
+    'wait.tail': '下面 ⏎ 同意 / ⎋ 取消，或直接打字回它',
+    'err.noServer': '<b>连不上服务</b><br>电脑上那个 <code>npm start</code> 是不是停了？<br>重启后这页会自己恢复。',
+    'toast.sessionStarted': 'session 起好了，等它说话…',
+    'toast.sessionFail': '起 session 失败: {0}',
+    'toast.sayWhat': '先说一下要干啥',
+    'toast.genericGo': '开始了 — 你可以去看电影了',
+    'toast.genericFail': '失败: {0}',
+    'toast.needSession': '先起一个 session（上面「＋ 新 session」）',
+    'toast.needSessionShort': '先起一个 session',
+    'toast.noSelected': '当前没有选中的 session',
+    'toast.imageOnly': '只能选图片',
+    'toast.uploading': '上传中…',
+    'toast.photoUploaded': '图片已上传：{0} — 加说明后发送',
+    'toast.uploadFail': '上传失败: {0}',
+    'toast.closed': '已关闭',
+    'toast.closeFail': '关闭失败: {0}',
+    'toast.sendFail': '发送失败: {0}',
+    'confirm.kill': '关闭这个 session？里面正在跑的 claude 进程会被结束。',
+  },
+};
+let lang = 'en';
+try { lang = (localStorage.getItem('liedown.lang') === 'zh') ? 'zh' : 'en'; } catch {}
+// t(key, ...args): look the key up in the active language (English is the fallback), then
+// substitute {0} {1}… positional args. Unknown keys return the key itself — visible, not silent.
+function t(key, ...args) {
+  let s = (I18N[lang] && I18N[lang][key]);
+  if (s === undefined) s = (I18N.en[key] !== undefined ? I18N.en[key] : key);
+  return String(s).replace(/\{(\d+)\}/g, (m, i) => (args[+i] !== undefined ? args[+i] : m));
+}
+// Push the active language into all static markup carrying an i18n attribute.
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-title]').forEach(el => { el.title = t(el.dataset.i18nTitle); });
+  document.querySelectorAll('[data-i18n-ph]').forEach(el => { el.setAttribute('placeholder', t(el.dataset.i18nPh)); });
+}
+// Switch language: persist, re-skin static markup, and force every cached render signature
+// to recompute so dynamic content (tabs, log, notes) rebuilds in the new language.
+function setLang(l) {
+  lang = (l === 'zh') ? 'zh' : 'en';
+  try { localStorage.setItem('liedown.lang', lang); } catch {}
+  applyLang();
+  tabsSig = ''; logSig = ''; artSig = ''; noteShown = false;
+  toast(t('toast.lang'));
+  renderTabs(); refresh();
+}
+
+// ---- theme: pick a look, persisted to localStorage. Swaps data-theme on <html>; CSS does the rest. ----
+const themeMenuEl = $('#thememenu');
+const THEME_BAR = { default:'#0f1115', mono:'#0a0a0b', glow:'#000000', glass:'#000000' };
+// Glass theme only: overlap the chat under the translucent header/footer so the blur has real
+// content to work on. Bar heights are dynamic (artbar / wait banner show & hide, keyboard), so
+// recompute the overlap (#log negative margin + matching padding) on every relevant change.
+// Clears the inline styles — i.e. no-op — for every other theme.
+function glassLayout() {
+  if (!logEl) return;
+  if (document.documentElement.dataset.theme !== 'glass') {
+    logEl.style.marginTop = logEl.style.paddingTop = logEl.style.marginBottom = logEl.style.paddingBottom = '';
+    return;
+  }
+  const hdr = document.querySelector('header'), ftr = document.querySelector('footer');
+  const top = hdr ? hdr.offsetHeight : 0;
+  const bot = (ftr ? ftr.offsetHeight : 0)
+    + (waitEl && !waitEl.hidden ? waitEl.offsetHeight : 0)
+    + (artbarEl && artbarEl.classList.contains('show') ? artbarEl.offsetHeight : 0);
+  logEl.style.marginTop = (-top) + 'px';  logEl.style.paddingTop = top + 'px';
+  logEl.style.marginBottom = (-bot) + 'px'; logEl.style.paddingBottom = bot + 'px';
+}
+function applyTheme(name) {
+  if (!THEME_BAR[name]) name = 'default';
+  document.documentElement.dataset.theme = name;
+  const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = THEME_BAR[name];
+  try { localStorage.setItem('liedown.theme', name); } catch {}
+  glassLayout();
+}
+try { applyTheme(localStorage.getItem('liedown.theme') || 'default'); } catch { applyTheme('default'); }
+themeMenuEl.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  applyTheme(b.dataset.theme); themeMenuEl.hidden = true; toast(t('toast.theme', b.textContent));
+});
+document.addEventListener('click', (e) => {
+  if (!themeMenuEl.hidden && !themeMenuEl.contains(e.target) && !e.target.closest('[data-act="theme"]')) themeMenuEl.hidden = true;
+});
+
+// Whether the log is "pinned" to the latest turn. Starts true; flips false the moment the
+// user scrolls up to read history, flips back true on any send / key / session switch (an
+// explicit action means "show me the result"). Tracked by a scroll listener — NOT by
+// re-measuring after an innerHTML rebuild, since a rebuild resets scrollTop to 0, which is
+// exactly the "chat always sits at the top instead of the bottom" bug.
+let stickBottom = true;
+const pinLog = () => { logEl.scrollTop = logEl.scrollHeight; };
+
+// Keep the layout glued to the *visible* viewport (the band between Safari's chrome and the
+// keyboard). Two things go wrong without this on iOS:
+//  1. dvh can resolve taller than what's actually visible → footer pushed off the bottom.
+//  2. When the keyboard opens, Safari scrolls the page to reveal the focused field; but our
+//     body is overflow:hidden, so that scroll just exposes blank space and the input drifts
+//     up under Safari's tab bar with a big empty gap below it.
+// Fix: set body height to visualViewport.height AND reset the page scroll, so the body fills
+// the visible band exactly — header at top, log in the middle, input parked above the keyboard.
+function fitViewport() {
+  const vv = window.visualViewport;
+  document.body.style.height = (vv ? vv.height : window.innerHeight) + 'px';
+  window.scrollTo(0, 0);
+  glassLayout();
+  if (stickBottom && logEl) pinLog();
+}
+fitViewport();
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', fitViewport);
+  window.visualViewport.addEventListener('scroll', fitViewport);
+}
+window.addEventListener('resize', fitViewport);
+window.addEventListener('orientationchange', () => setTimeout(fitViewport, 250));
+// The keyboard's geometry isn't final until ~0.3s after focus — re-pin a couple of times.
+window.addEventListener('focusin',  () => { fitViewport(); setTimeout(fitViewport, 150); setTimeout(fitViewport, 350); });
+window.addEventListener('focusout', () => { setTimeout(fitViewport, 150); setTimeout(fitViewport, 350); });
+let current = null;          // current session id
+let sessions = [];
+let tabsSig = '', logSig = '', artSig = '', noteShown = false;
+// When the user taps "✕" on the artbar we remember the exact artifact signature they
+// dismissed; the bar stays hidden as long as the artifacts are unchanged, but if a *new*
+// artifact shows up (different sig) it reappears on its own. Per-session (sig includes the id).
+// Persisted to localStorage so a page reload (the ⟳ button) doesn't bring the cleared bar back.
+let dismissedArt = '';
+try { dismissedArt = localStorage.getItem('liedown.dismissedArt') || ''; } catch {}
+let toastT = null;
+
+function toast(m) { toastEl.textContent = m; toastEl.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('show'), 2200); }
+const escapeHtml = (s) => { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; };
+// Turn bare http(s) URLs in already-escaped text into clickable <a> (opens in the default
+// browser). Safe to run on escaped text: &amp;/&quot; etc. stay valid inside the href attr.
+const linkify = (escaped) => escaped.replace(/https?:\/\/[^\s<>"'`]+/g, (u) => '<a href="' + u + '" target="_blank" rel="noopener">' + u + '</a>');
+const shortCwd = (c) => (c || '').replace(/[\\/]+$/, '').replace(/^.*[\\/]/, '') || c || '?';
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  let data = null; try { data = await r.json(); } catch {}
+  if (!r.ok) throw new Error((data && data.error) || ('HTTP ' + r.status));
+  return data;
+}
+
+// ---- create-session UI lives inline in the log area (no prompt(), no popups) ----
+function showNote(html) {
+  noteShown = true; logSig = 'note';
+  logEl.innerHTML = '<div class="note">' + html + '</div>';
+  const f = logEl.querySelector('form');
+  if (f) f.onsubmit = (e) => { e.preventDefault(); createSession(f.querySelector('input').value.trim()); };
+}
+// New-session screen: tap one of your known projects (recovered from ~/.claude/projects),
+// or fall back to typing a path. Async — fetches the project list first.
+let knownProjects = [];
+async function showNewSession(headerHtml) {
+  noteShown = true;                                  // claim it now so the 2s poll doesn't re-enter mid-fetch
+  try { knownProjects = (await api('/api/projects')).projects || []; } catch { knownProjects = []; }
+  let html = headerHtml;
+  // Generic-task entry goes on top — this is Sloth's main path (one chat box → the AI
+  // routes to any capability). Project sessions are the older path (claude on a code repo):
+  // kept, but de-emphasized.
+  html += '<div class="generic-cta"><button class="generic-btn" type="button" id="cta-generic">' + t('generic.cta') + '<br><span style="font-weight:400;font-size:13px;opacity:.85">' + t('generic.ctaSub') + '</span></button></div>';
+  html += '<div class="or">' + t('newSession.orProject') + '</div>';
+  // Form before the button list — a directory not in history (e.g. a brand-new project) must
+  // be visible and typable on the first screen; with the button list + keyboard up, #log
+  // height is tight and a form below it gets pushed out of the viewport (sticky can't save it on iOS).
+  html += '<form><input type="text" autocapitalize="off" autocorrect="off" spellcheck="false"><button type="submit">' + t('newSession.openBtn') + '</button></form>';
+  if (knownProjects.length) {
+    html += '<div class="or">' + t('newSession.orRecent') + '</div><div class="projs">' + knownProjects.map((p, i) =>
+      '<button data-i="' + i + '"><span class="p-name">' + escapeHtml(shortCwd(p.cwd)) + '</span><span class="p-path">' + escapeHtml(p.cwd) + '</span></button>'
+    ).join('') + '</div>';
+  }
+  showNote(html);
+  const inp = logEl.querySelector('form input[type=text]');
+  if (inp) inp.placeholder = t('newSession.pathPh');
+  const cta = logEl.querySelector('#cta-generic');
+  if (cta) cta.onclick = () => showGenericTask();
+  const list = logEl.querySelector('.projs');
+  if (list) list.onclick = (e) => { const b = e.target.closest('button'); if (b && knownProjects[+b.dataset.i]) createSession(knownProjects[+b.dataset.i].cwd); };
+}
+async function createSession(cwd) {
+  if (!cwd) return;
+  try {
+    const { id } = await api('/api/sessions', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ cwd }) });
+    current = id; tabsSig = ''; logSig = ''; noteShown = false; stickBottom = true; toast(t('toast.sessionStarted')); await refresh();
+  } catch (e) { toast(t('toast.sessionFail', e.message)); }
+}
+
+// ---- generic task: intent (+optional files) → POST /api/sessions/generic → upload each
+//      file to /upload → POST /start. Two-step (create then start) so attachments are in
+//      place under in/ before claude reads INTENT.md / AGENT.md.
+let genericFiles = [];
+async function showGenericTask() {
+  let html = '<b>' + t('generic.title') + '</b>';
+  html += '<div class="generic-help">' + t('generic.help') + '</div>';
+  html += '<form id="generic-form">';
+  html += '<textarea class="generic-intent"></textarea>';
+  html += '<div class="generic-files"></div>';
+  html += '<div class="generic-actions">';
+  html += '<button type="button" class="generic-attach">' + t('generic.attach') + '</button>';
+  html += '<button type="submit" class="generic-go">' + t('generic.start') + '</button>';
+  html += '</div>';
+  html += '</form>';
+  showNote(html);
+  wireGenericForm();
+}
+function wireGenericForm() {
+  const form = logEl.querySelector('#generic-form');
+  if (!form) return;
+  const intentEl = form.querySelector('.generic-intent');
+  const filesEl = form.querySelector('.generic-files');
+  const attachBtn = form.querySelector('.generic-attach');
+  const goBtn = form.querySelector('.generic-go');
+  // Set the placeholder as a property (not an HTML attribute) — the localized text can
+  // contain quotes, which would break a baked-in placeholder="…" attribute.
+  intentEl.placeholder = t('generic.intentPh');
+  // Hidden multi-file input — accept anything (video/image/pdf/etc). Picked files held
+  // in genericFiles until Start is tapped, then POSTed one-by-one to the new session.
+  const fInput = document.createElement('input');
+  fInput.type = 'file'; fInput.multiple = true; fInput.style.display = 'none';
+  form.appendChild(fInput);
+  genericFiles = [];
+  const renderFiles = () => {
+    filesEl.innerHTML = genericFiles.map((f, i) =>
+      '<div class="generic-file"><span class="nm">' + escapeHtml(f.name) + '</span>' +
+      '<span class="sz">' + (f.size / 1024 / 1024).toFixed(1) + 'MB</span>' +
+      '<button type="button" class="rm" data-i="' + i + '">✕</button></div>'
+    ).join('');
+    filesEl.querySelectorAll('.rm').forEach(b => {
+      b.onclick = () => { genericFiles.splice(+b.dataset.i, 1); renderFiles(); };
+    });
+  };
+  attachBtn.onclick = () => fInput.click();
+  fInput.onchange = () => {
+    genericFiles = genericFiles.concat(Array.from(fInput.files || []));
+    fInput.value = '';
+    renderFiles();
+  };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const intent = intentEl.value.trim();
+    if (!intent) { toast(t('toast.sayWhat')); intentEl.focus(); return; }
+    goBtn.disabled = true; attachBtn.disabled = true; goBtn.textContent = t('generic.startingSession');
+    let sessId = null;
+    try {
+      const created = await api('/api/sessions/generic', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ intent }),
+      });
+      sessId = created.id;
+      for (let i = 0; i < genericFiles.length; i++) {
+        const f = genericFiles[i];
+        goBtn.textContent = t('generic.uploading', i + 1, genericFiles.length);
+        await api('/api/sessions/' + sessId + '/upload?name=' + encodeURIComponent(f.name), {
+          method: 'POST',
+          headers: { 'content-type': f.type || 'application/octet-stream' },
+          body: f,
+        });
+      }
+      goBtn.textContent = t('generic.tellingAI');
+      await api('/api/sessions/' + sessId + '/start', { method: 'POST' });
+      current = sessId; tabsSig = ''; logSig = ''; noteShown = false; stickBottom = true;
+      genericFiles = [];
+      toast(t('toast.genericGo'));
+      await refresh();
+    } catch (err) {
+      toast(t('toast.genericFail', err.message));
+      // Roll back the half-created session so the user doesn't see a ghost tab.
+      if (sessId) { try { await api('/api/sessions/' + sessId, { method: 'DELETE' }); } catch {} }
+      goBtn.disabled = false; attachBtn.disabled = false; goBtn.textContent = t('generic.start');
+    }
+  };
+}
+
+function renderTabs() {
+  const sig = JSON.stringify(sessions.map(s => [s.id, s.status])) + '|' + current + '|' + lang;
+  if (sig === tabsSig) return;
+  tabsSig = sig;
+  tabsEl.innerHTML = '';
+  for (const s of sessions) {
+    const b = document.createElement('button');
+    b.className = 'tab ' + s.status + (s.id === current ? ' on' : '');
+    b.innerHTML = '<span class="dot"></span>' + escapeHtml(shortCwd(s.cwd));
+    b.onclick = () => { current = s.id; tabsSig = ''; logSig = ''; noteShown = false; stickBottom = true; renderTabs(); refresh(); };
+    tabsEl.appendChild(b);
+  }
+  const add = document.createElement('button');
+  add.className = 'tab add'; add.textContent = t('tabs.add');
+  add.onclick = () => showNewSession('<b>' + t('newSession.title') + '</b>');
+  tabsEl.appendChild(add);
+}
+
+function renderLog(turns) {
+  if (noteShown) return;                  // don't let the 2s poll clobber the new-session pick/input screen (rebuilding the form drops focus and typed text)
+  const sig = JSON.stringify(turns.map(t => [t.role, t.text, (t.tools || []).map(x => x.name + x.brief), t.ts])) + '|' + lang;
+  if (sig === logSig) return;
+  const wasPinned = stickBottom;          // capture intent BEFORE the rebuild zeroes scrollTop
+  logSig = sig; noteShown = false;
+  if (!turns.length) {
+    logSig = 'waiting';
+    logEl.innerHTML = '<div class="note">' + t('log.silent') + '</div>';
+    return;
+  }
+  logEl.innerHTML = '';
+  for (const turn of turns) {
+    const d = document.createElement('div');
+    d.className = 'turn ' + turn.role;
+    let html = '';
+    if (turn.ts) html += '<div class="ts">' + new Date(turn.ts).toLocaleTimeString() + '</div>';
+    if (turn.text) html += linkify(escapeHtml(turn.text));
+    if (turn.tools && turn.tools.length) html += '<div class="tools">' + turn.tools.map(x => '<div class="tool"><b>' + escapeHtml(x.name) + '</b>' + (x.brief ? ' &nbsp;' + escapeHtml(x.brief) : '') + '</div>').join('') + '</div>';
+    d.innerHTML = html;
+    logEl.appendChild(d);
+  }
+  if (wasPinned) pinLog();
+}
+
+// ---- artifact bar (file / local-URL chips → open in the default browser) ----
+function renderArtifacts(arts) {
+  arts = arts || [];
+  const sig = current + '|' + JSON.stringify(arts.map(a => [a.kind, a.value])) + '|' + lang;
+  if (sig === artSig) return;
+  artSig = sig;
+  artbarEl.innerHTML = '';
+  if (!arts.length || sig === dismissedArt) { artbarEl.classList.remove('show'); glassLayout(); return; }
+  const clr = document.createElement('button');
+  clr.className = 'clr'; clr.textContent = '✕'; clr.title = t('tip.artClear');
+  clr.onclick = () => { dismissedArt = artSig; try { localStorage.setItem('liedown.dismissedArt', artSig); } catch {} artbarEl.classList.remove('show'); };
+  artbarEl.appendChild(clr);
+  for (const a of arts) {
+    const b = document.createElement('button');
+    const icon = a.kind === 'url' ? '🔗' : /\.(?:mp4|webm|mov|m4v)$/i.test(a.value) ? '🎬' : /\.(?:mp3|wav|m4a|ogg)$/i.test(a.value) ? '🎵' : /\.(?:png|jpe?g|gif|svg|webp)$/i.test(a.value) ? '🖼️' : '📄';
+    b.textContent = icon + ' ' + a.label;
+    b.title = a.value;
+    b.onclick = () => openArtifact(a);
+    artbarEl.appendChild(b);
+  }
+  artbarEl.classList.add('show');
+  glassLayout();
+}
+// Banner for a session that's blocked on the user. `d.status === 'waiting'` comes from the
+// server, which reads what the Notification hook wrote. Re-pin the log only when visibility flips.
+function renderWait(d) {
+  const wasHidden = waitEl.hidden;
+  if (d && d.status === 'waiting') {
+    waitEl.innerHTML = '⏳ <b>' + t('wait.title') + '</b>' + (d.waitMessage ? ' — ' + escapeHtml(d.waitMessage) : '') + ' &nbsp;·&nbsp; ' + t('wait.tail');
+    waitEl.hidden = false;
+  } else { waitEl.hidden = true; }
+  if (waitEl.hidden !== wasHidden) { glassLayout(); if (stickBottom) pinLog(); }
+}
+
+// Open behaviour per kind:
+//  - video / audio / image  → in-app lightbox (file streams from the server through whatever
+//    origin the PWA was loaded from — LAN IP or the cloudflared tunnel)
+//  - pdf / html / local URL → still a real new tab; OS viewers handle these better than us
+// `a.open` for files is "/file?path=…"; resolved against location.href so the same code works
+// over LAN and over the tunnel.
+const VIDEO_RE = /\.(?:mp4|webm|mov|m4v)$/i;
+const AUDIO_RE = /\.(?:mp3|wav|m4a|ogg)$/i;
+const IMAGE_RE = /\.(?:png|jpe?g|gif|svg|webp)$/i;
+function openArtifact(a) {
+  const href = a.kind === 'url' ? (a.open || a.value) : new URL(a.open, location.href).href;
+  if (a.kind !== 'url') {
+    if (VIDEO_RE.test(a.value)) return openViewer(a, 'video', href);
+    if (AUDIO_RE.test(a.value)) return openViewer(a, 'audio', href);
+    if (IMAGE_RE.test(a.value)) return openViewer(a, 'image', href);
+  }
+  window.open(href, '_blank', 'noopener');
+}
+
+// ---- in-app lightbox: build the inner element fresh each open so a video that played last
+// time doesn't keep buffering in the background. Close on ✕, on backdrop tap, or on Esc. ----
+const viewerEl = $('#viewer'), viewerStageEl = $('#viewer-stage'),
+      viewerLabelEl = $('#viewer-label'), viewerCloseEl = $('#viewer-close'), viewerExtEl = $('#viewer-ext');
+let viewerExtHref = '';
+function openViewer(a, kind, href) {
+  viewerStageEl.innerHTML = '';
+  viewerLabelEl.textContent = a.label || '';
+  viewerExtHref = href;
+  let el;
+  if (kind === 'video') {
+    el = document.createElement('video');
+    el.src = href; el.controls = true; el.playsInline = true;
+    el.setAttribute('playsinline', ''); el.setAttribute('webkit-playsinline', '');
+    el.preload = 'metadata'; el.autoplay = true;
+  } else if (kind === 'audio') {
+    el = document.createElement('audio');
+    el.src = href; el.controls = true; el.preload = 'metadata'; el.autoplay = true;
+  } else {
+    el = document.createElement('img');
+    el.src = href; el.alt = a.label || '';
+  }
+  viewerStageEl.appendChild(el);
+  viewerEl.hidden = false;
+}
+function closeViewer() {
+  // Pause + drop src so iOS releases the media pipeline (else audio keeps playing).
+  const m = viewerStageEl.querySelector('video, audio');
+  if (m) { try { m.pause(); } catch {}; m.removeAttribute('src'); try { m.load(); } catch {} }
+  viewerStageEl.innerHTML = '';
+  viewerEl.hidden = true;
+  viewerExtHref = '';
+}
+viewerCloseEl.addEventListener('click', closeViewer);
+viewerExtEl.addEventListener('click', () => { if (viewerExtHref) window.open(viewerExtHref, '_blank', 'noopener'); });
+viewerEl.addEventListener('click', (e) => { if (e.target === viewerEl) closeViewer(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !viewerEl.hidden) closeViewer(); });
+
+async function refresh() {
+  let list;
+  try { list = (await api('/api/sessions')).sessions; }
+  catch { renderArtifacts([]); renderWait(null); if (!noteShown) showNote(t('err.noServer')); return; }
+  sessions = list || [];
+  if (current && !sessions.some(s => s.id === current)) current = null;
+  if (!current && sessions.length) current = sessions[0].id;
+  renderTabs();
+  if (!current) {
+    renderArtifacts([]); renderWait(null);
+    if (!noteShown || logSig !== 'note') showNewSession('<b>' + t('newSession.none') + '</b>');
+    return;
+  }
+  try { const data = await api('/api/sessions/' + current); renderLog(data.turns || []); renderArtifacts(data.artifacts || []); renderWait(data); }
+  catch (e) { /* transient, retry next tick */ }
+}
+
+async function sendMsg() {
+  const text = msgEl.value.trim();
+  if (!text) return;
+  if (!current) { toast(t('toast.needSession')); return; }
+  sendEl.disabled = true;
+  try {
+    await api('/api/sessions/' + current + '/input', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ text }) });
+    msgEl.value = ''; sizeMsg(); logSig = ''; stickBottom = true; setTimeout(refresh, 400);
+  } catch (e) { toast(t('toast.sendFail', e.message)); }
+  finally { sendEl.disabled = false; }
+}
+async function sendKey(key) {
+  if (!current) { toast(t('toast.needSessionShort')); return; }
+  try { await api('/api/sessions/' + current + '/key', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ key }) }); logSig = ''; stickBottom = true; setTimeout(refresh, 400); }
+  catch (e) { toast(t('toast.sendFail', e.message)); }
+}
+
+function sizeMsg() { msgEl.style.height = '46px'; msgEl.style.height = Math.min(msgEl.scrollHeight, 120) + 'px'; }
+
+// ---- image upload: pick a photo → POST raw bytes → server saves it under the session's
+// cwd and returns a cwd-relative path → drop that path into the textarea so the user can
+// add a note and send. `claude` reads the image when it sees the path. ----
+const fileEl = $('#file');
+function pickImage() {
+  if (!current) { toast(t('toast.needSessionShort')); return; }
+  fileEl.click();
+}
+fileEl.addEventListener('change', async () => {
+  const f = fileEl.files && fileEl.files[0];
+  fileEl.value = '';                                 // let the same file be picked again later
+  if (!f) return;
+  if (!current) { toast(t('toast.needSessionShort')); return; }
+  if (!/^image\//.test(f.type)) { toast(t('toast.imageOnly')); return; }
+  toast(t('toast.uploading'));
+  try {
+    const { path } = await api('/api/sessions/' + current + '/upload?name=' + encodeURIComponent(f.name),
+      { method:'POST', headers:{ 'content-type': f.type || 'image/png' }, body: f });
+    msgEl.value = (msgEl.value.trim() ? msgEl.value.replace(/\s*$/, '') + ' ' : '') + path + ' ';
+    sizeMsg(); msgEl.focus();
+    toast(t('toast.photoUploaded', path));
+  } catch (e) { toast(t('toast.uploadFail', e.message)); }
+});
+
+async function killCurrent() {
+  if (!current) { toast(t('toast.noSelected')); return; }
+  if (!confirm(t('confirm.kill'))) return;
+  try {
+    await api('/api/sessions/' + current, { method:'DELETE' });
+    current = null; tabsSig = ''; logSig = ''; noteShown = false; toast(t('toast.closed'));
+    await refresh();
+  } catch (e) { toast(t('toast.closeFail', e.message)); }
+}
+
+sendEl.addEventListener('click', sendMsg);
+$('#keys').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.act === 'reload') return location.reload();
+  if (b.dataset.act === 'kill') return killCurrent();
+  if (b.dataset.act === 'attach') return pickImage();
+  if (b.dataset.act === 'theme') { themeMenuEl.hidden = !themeMenuEl.hidden; return; }
+  if (b.dataset.act === 'lang') return setLang(lang === 'en' ? 'zh' : 'en');
+  if (b.dataset.key) sendKey(b.dataset.key);
+});
+msgEl.addEventListener('input', sizeMsg);
+// User scrolling the log themselves decides whether we keep auto-pinning to the bottom.
+logEl.addEventListener('scroll', () => { stickBottom = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 140; });
+
+applyLang();
+refresh();
+let timer = setInterval(refresh, 2000);
+document.addEventListener('visibilitychange', () => {
+  clearInterval(timer);
+  if (!document.hidden) { refresh(); timer = setInterval(refresh, 2000); }
+});
+</script>
+</body>
+</html>
