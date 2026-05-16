@@ -2,6 +2,20 @@
 
 All notable changes to Lie-Down Work Mode. Version = `package.json` `version`.
 
+## 0.2.1 — 2026-05-16
+
+### Fixed — hung sessions stuck on "idle" forever
+- A genuinely hung `claude` (frozen in its own inference turn after a tool returned)
+  was never flagged: the dual-signal `Math.min` gate let idle TUI repaints on the
+  PTY keep `lastOutputAt` fresh, vetoing the transcript's correct 40-min silence.
+  The phone showed `idle` for 25+ minutes with no reply.
+- `transcriptTail()` now returns `toolRunning` (tail is an assistant tool_use whose
+  result has not come back). The stuck gate trusts the PTY signal **only while a
+  tool is genuinely running**; when claude owes its own reasoning turn, transcript
+  silence alone decides. Long tool runs keep their dual-signal guard, so this does
+  not reintroduce the 0.2.0 false positives.
+- Root-cause detail: `docs/dev_log_2026-05-16_stuck_pty_veto_fix.md`.
+
 ## 0.2.0 — 2026-05-16
 
 ### Added — Multi-user "soul homes"

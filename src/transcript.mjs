@@ -145,5 +145,12 @@ export function transcriptTail(file) {
   // tail — assistant tool_use only, or a user line (fresh prompt / tool_result) — means
   // claude still owes the next assistant turn.
   const incomplete = !(last.type === 'assistant' && textOf(last.message.content));
-  return { ts, incomplete };
+  // toolRunning: the tail is an assistant tool_use with no tool_result back yet — a tool
+  // is mid-run. Its output (npm install, ffmpeg, a subagent) legitimately streams through
+  // the PTY for minutes, so the PTY channel is a real "still alive" signal *only* in this
+  // case. When claude instead owes an assistant turn (tail is a prompt / a returned
+  // tool_result), the PTY carries nothing but idle TUI repaint — not liveness. sessSummary()
+  // uses this to decide whether the PTY byte stream may veto a stuck verdict.
+  const toolRunning = incomplete && last.type === 'assistant';
+  return { ts, incomplete, toolRunning };
 }

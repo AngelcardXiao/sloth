@@ -61,14 +61,20 @@ function isWhitelistedFile(absPath, user) {
   return false;
 }
 
-// How long a session must be *fully* silent — no new transcript line AND no PTY output — while
-// it still owes the user a response before the phone surfaces the "gone quiet" banner. The
-// dual-signal gate keeps a long render or a long stretch of thinking (both keep the PTY's
-// elapsed timer ticking) from tripping it: only a session dark on BOTH channels counts.
-// The threshold is deliberately well past a normal turn: measured transcript gaps for a single
-// healthy inference run to ~130s on this setup, and tool runs (ffmpeg, npm install, subagents)
-// far longer — so this fires on a genuine hang, not on honest work. The old 90s value sat
-// *below* a normal inference and false-fired constantly.
+// How long claude may owe the user a turn, in silence, before the phone surfaces the
+// "gone quiet" banner. WHICH silence counts depends on what claude is doing:
+//  - claude owes an *assistant* turn (transcript tail is a fresh prompt or a returned
+//    tool_result): transcript silence alone. A healthy claude emits the next turn within
+//    a normal inference; 8min of nothing past a returned tool_result is a hang. The PTY
+//    here carries only idle TUI repaint (cursor, spinner, elapsed timer) — using it as a
+//    veto is exactly what kept a hung-but-still-painting claude misreading as 'idle'.
+//  - a *tool* is mid-run (transcript tail is an assistant tool_use, no result yet):
+//    dual-signal — npm install / ffmpeg / a subagent legitimately run for minutes and
+//    stream real output through the PTY, so PTY liveness is genuine progress; require
+//    BOTH channels dark before calling it stuck.
+// 8min is well past a normal turn: measured transcript gaps for a single healthy
+// inference run to ~130s on this setup. The old 90s value sat *below* a normal
+// inference and false-fired constantly.
 const STUCK_MS = 8 * 60 * 1000;
 
 // A session summary with its status refined past the raw PTY heuristic:
@@ -89,7 +95,15 @@ function sessSummary(s) {
   }
   const tail = s.transcriptPath ? transcriptTail(s.transcriptPath) : null;
   if (tail && tail.incomplete) {
-    const quietFor = Math.min(Date.now() - s.lastOutputAt, Date.now() - tail.ts);
+    // Transcript silence is the source of truth that claude owes a turn. The PTY byte
+    // stream only earns a veto while a *tool* is mid-run (see transcriptTail's toolRunning):
+    // its output streams through the PTY, so PTY liveness then means real progress. When
+    // claude owes an assistant turn, the PTY shows only idle TUI repaint — letting that
+    // veto the verdict is how a hung-but-painting claude stayed invisible as 'idle'.
+    const transcriptQuiet = Date.now() - tail.ts;
+    const quietFor = tail.toolRunning
+      ? Math.min(Date.now() - s.lastOutputAt, transcriptQuiet)
+      : transcriptQuiet;
     if (quietFor > STUCK_MS) {
       summ.status = 'stuck';
       summ.stuckMinutes = Math.max(1, Math.round(quietFor / 60000));
