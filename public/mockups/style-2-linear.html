@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#08090a">
+<title>样板 2 · Linear</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    color-scheme:dark;
+    --bg:#08090a; --panel:#0e0f11; --panel2:#141517; --line:#202124; --line2:#2a2b2e;
+    --fg:#f7f8f8; --fg2:#9ca0a8; --fg3:#62666d;
+    --acc:#7170ff; --acc2:#5e6ad2; --green:#4cb782; --orange:#f2994a;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;margin:0;padding:0;}
+  html,body{height:100%;background:var(--bg);color:var(--fg);
+    font:14px/1.5 "Inter",-apple-system,system-ui,sans-serif;-webkit-font-smoothing:antialiased;letter-spacing:-.006em;}
+  body{display:flex;flex-direction:column;overflow:hidden;}
+  ::-webkit-scrollbar{display:none;}
+
+  header{flex:0 0 auto;padding:calc(env(safe-area-inset-top) + 10px) 14px 10px;background:var(--bg);border-bottom:1px solid var(--line);}
+  .brand{display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px;color:var(--fg2);letter-spacing:.02em;text-transform:uppercase;margin-bottom:11px;}
+  .brand .mk{width:14px;height:14px;border-radius:4px;background:linear-gradient(135deg,var(--acc),var(--acc2));}
+  .tabs{display:flex;gap:6px;overflow-x:auto;}
+  .chip{flex:0 0 auto;display:flex;align-items:center;gap:7px;padding:5px 10px;border-radius:7px;
+    background:var(--panel2);border:1px solid var(--line);color:var(--fg2);font-size:13px;font-weight:500;white-space:nowrap;}
+  .chip.on{background:var(--panel2);border-color:var(--line2);color:var(--fg);box-shadow:inset 0 0 0 1px #ffffff08;}
+  .dot{width:6px;height:6px;border-radius:50%;background:var(--fg3);}
+  .chip.live .dot{background:var(--green);} .chip.add{background:transparent;border-style:dashed;color:var(--acc);}
+
+  main{flex:1 1 auto;min-height:0;overflow-y:auto;padding:14px 14px 6px;display:flex;flex-direction:column;gap:10px;}
+  .row{display:flex;gap:10px;max-width:100%;}
+  .av{flex:0 0 auto;width:20px;height:20px;border-radius:6px;margin-top:2px;font-size:11px;display:flex;align-items:center;justify-content:center;font-weight:700;}
+  .row.ai .av{background:linear-gradient(135deg,var(--acc),var(--acc2));color:#fff;}
+  .row.me .av{background:var(--panel2);border:1px solid var(--line2);color:var(--fg2);}
+  .body{flex:1 1 auto;min-width:0;}
+  .who{font-size:12px;color:var(--fg3);margin-bottom:3px;font-weight:500;}
+  .who b{color:var(--fg2);font-weight:600;} .who .t{margin-left:6px;}
+  .txt{font-size:14px;line-height:1.55;color:var(--fg);}
+  .txt code{font:12px/1 "JetBrains Mono",ui-monospace,monospace;background:#ffffff0d;border:1px solid var(--line);padding:1px 5px;border-radius:4px;color:#c7c9ff;}
+  .tool{margin-top:7px;display:inline-flex;align-items:center;gap:7px;padding:5px 9px;border-radius:6px;
+    background:var(--panel);border:1px solid var(--line);font:12px/1.3 "JetBrains Mono",ui-monospace,monospace;color:var(--fg2);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .tool b{color:var(--acc);font-weight:500;}
+
+  .artbar{flex:0 0 auto;display:flex;gap:6px;padding:8px 14px;background:var(--bg);border-top:1px solid var(--line);overflow-x:auto;}
+  .art{flex:0 0 auto;padding:5px 10px;border-radius:6px;background:var(--panel2);border:1px solid var(--line2);color:var(--acc);font-size:12px;font-weight:500;white-space:nowrap;}
+  .art.clr{background:transparent;border-color:var(--line);color:var(--fg3);padding:5px 8px;}
+
+  footer{flex:0 0 auto;padding:8px 12px calc(env(safe-area-inset-bottom) + 8px);background:var(--bg);border-top:1px solid var(--line);}
+  .keys{display:flex;gap:5px;overflow-x:auto;margin-bottom:8px;}
+  .key{flex:0 0 auto;padding:5px 9px;border-radius:6px;background:var(--panel2);border:1px solid var(--line);color:var(--fg2);font-size:12px;font-weight:500;white-space:nowrap;}
+  .key.accent{color:var(--acc);border-color:var(--line2);}
+  .bar{display:flex;gap:8px;align-items:flex-end;}
+  .input{flex:1;min-height:34px;padding:8px 11px;border-radius:8px;background:var(--panel2);border:1px solid var(--line2);color:var(--fg);font-size:14px;display:flex;align-items:center;box-shadow:inset 0 0 0 1px #ffffff05;}
+  .input span{color:var(--fg3);}
+  .send{flex:0 0 auto;padding:0 14px;height:34px;border-radius:8px;background:var(--acc);color:#fff;font-size:13px;font-weight:600;display:flex;align-items:center;}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="mk"></span>Sloth Mode</div>
+  <div class="tabs">
+    <div class="chip on live"><span class="dot"></span>Sloth Mode</div>
+    <div class="chip"><span class="dot"></span>yoga-cardpunch</div>
+    <div class="chip add">＋</div>
+  </div>
+</header>
+
+<main>
+  <div class="row ai"><div class="av">C</div><div class="body">
+    <div class="who"><b>Claude</b><span class="t">16:42</span></div>
+    <div class="txt">起好了。<div class="tool"><b>PowerShell</b>&nbsp;npm start — server on :7878</div></div>
+  </div></div>
+  <div class="row me"><div class="av">你</div><div class="body">
+    <div class="who"><b>你</b><span class="t">16:43</span></div>
+    <div class="txt">帮我看看登录那个 bug，先别改，跟我说说咋回事</div>
+  </div></div>
+  <div class="row ai"><div class="av">C</div><div class="body">
+    <div class="who"><b>Claude</b><span class="t">16:43</span></div>
+    <div class="txt">在看。<div class="tool"><b>Read</b>&nbsp;src/auth.ts</div></div>
+  </div></div>
+  <div class="row ai"><div class="av">C</div><div class="body">
+    <div class="who"><b>Claude</b><span class="t">16:44</span></div>
+    <div class="txt"><code>auth.ts:42</code> 的 token 过期判断写反了 —— <code>&lt;</code> 应该是 <code>&gt;</code>。所以刚登录就被当过期、踢回登录页。要我改吗？</div>
+  </div></div>
+  <div class="row me"><div class="av">你</div><div class="body">
+    <div class="who"><b>你</b><span class="t">16:44</span></div>
+    <div class="txt">改，改完跑一下登录流程</div>
+  </div></div>
+</main>
+
+<div class="artbar">
+  <div class="art clr">✕</div>
+  <div class="art">📄 report.html</div>
+  <div class="art">🔗 localhost:3000</div>
+</div>
+
+<footer>
+  <div class="keys">
+    <div class="key accent">⟳ 刷新</div><div class="key accent">✕ 关</div><div class="key accent">📷</div>
+    <div class="key">⏎</div><div class="key">⎋</div><div class="key">⌃C</div><div class="key">▲</div><div class="key">▼</div><div class="key">⇧⇥</div>
+  </div>
+  <div class="bar">
+    <div class="input"><span>说点什么…</span></div>
+    <div class="send">发送</div>
+  </div>
+</footer>
+</body>
+</html>

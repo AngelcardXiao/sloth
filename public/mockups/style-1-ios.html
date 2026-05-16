@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>样板 1 · iOS</title>
+<style>
+  :root{
+    color-scheme:dark;
+    --bg:#000; --grouped:#1c1c1e; --grouped2:#2c2c2e; --sep:#38383a;
+    --label:#fff; --label2:#ebebf599; --label3:#ebebf54d;
+    --blue:#0a84ff; --green:#30d158; --bubble:#262628;
+    --r:13px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;margin:0;padding:0;}
+  html,body{height:100%;background:var(--bg);color:var(--label);
+    font:17px/1.4 -apple-system,"SF Pro Text",system-ui,sans-serif;
+    -webkit-font-smoothing:antialiased;letter-spacing:-.01em;}
+  body{display:flex;flex-direction:column;overflow:hidden;}
+
+  /* large-title style header w/ frosted material */
+  header{flex:0 0 auto;position:relative;padding:calc(env(safe-area-inset-top) + 6px) 16px 8px;
+    background:rgba(28,28,30,.72);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);
+    border-bottom:.5px solid var(--sep);}
+  .htitle{font:700 30px/1.2 -apple-system,"SF Pro Display",system-ui;letter-spacing:-.02em;margin:4px 0 10px;}
+  .tabs{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px;}
+  .tabs::-webkit-scrollbar{display:none;}
+  .chip{flex:0 0 auto;display:flex;align-items:center;gap:7px;padding:7px 14px;border-radius:999px;
+    background:var(--grouped2);font-size:15px;color:var(--label2);font-weight:500;white-space:nowrap;}
+  .chip.on{background:var(--blue);color:#fff;}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--label3);}
+  .chip.on .dot{background:#fff;} .chip.live .dot{background:var(--green);box-shadow:0 0 0 3px #30d15833;}
+  .chip.add{background:transparent;border:1px dashed var(--sep);color:var(--blue);font-weight:600;}
+
+  main{flex:1 1 auto;min-height:0;overflow-y:auto;padding:18px 16px 8px;display:flex;flex-direction:column;gap:14px;}
+  main::-webkit-scrollbar{display:none;}
+  .row{display:flex;flex-direction:column;max-width:82%;}
+  .row.me{align-self:flex-end;align-items:flex-end;}
+  .row.ai{align-self:flex-start;}
+  .ts{font-size:12px;color:var(--label3);margin:0 6px 4px;}
+  .bubble{padding:10px 14px;border-radius:20px;font-size:16px;line-height:1.42;}
+  .me .bubble{background:var(--blue);color:#fff;border-bottom-right-radius:6px;}
+  .ai .bubble{background:var(--bubble);color:var(--label);border-bottom-left-radius:6px;}
+  .bubble code{font:13px/1 ui-monospace,"SF Mono",Menlo,monospace;background:#ffffff1a;padding:2px 5px;border-radius:5px;}
+  .tool{margin-top:8px;display:flex;align-items:center;gap:8px;padding:8px 11px;border-radius:11px;
+    background:#0c0c0e;border:.5px solid var(--sep);font:13px/1.3 ui-monospace,"SF Mono",Menlo,monospace;color:var(--label2);
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .tool b{color:var(--blue);font-weight:600;}
+
+  /* artifact bar */
+  .artbar{flex:0 0 auto;display:flex;gap:8px;padding:8px 16px;overflow-x:auto;
+    background:rgba(28,28,30,.72);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-top:.5px solid var(--sep);}
+  .artbar::-webkit-scrollbar{display:none;}
+  .art{flex:0 0 auto;padding:7px 13px;border-radius:10px;background:var(--grouped2);color:var(--blue);
+    font-size:14px;font-weight:500;white-space:nowrap;}
+  .art.clr{background:transparent;color:var(--label3);padding:7px 9px;}
+
+  footer{flex:0 0 auto;padding:8px 12px calc(env(safe-area-inset-bottom) + 8px);
+    background:rgba(28,28,30,.82);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);
+    border-top:.5px solid var(--sep);}
+  .keys{display:flex;gap:7px;overflow-x:auto;margin-bottom:9px;}
+  .keys::-webkit-scrollbar{display:none;}
+  .key{flex:0 0 auto;padding:7px 12px;border-radius:9px;background:var(--grouped2);color:var(--label2);font-size:14px;font-weight:500;white-space:nowrap;}
+  .key.accent{color:var(--blue);}
+  .bar{display:flex;gap:9px;align-items:flex-end;}
+  .input{flex:1;min-height:38px;padding:9px 14px;border-radius:19px;background:var(--grouped2);color:var(--label);font-size:16px;
+    display:flex;align-items:center;}
+  .input span{color:var(--label3);}
+  .send{flex:0 0 auto;width:38px;height:38px;border-radius:50%;background:var(--blue);display:flex;align-items:center;justify-content:center;
+    font-size:18px;color:#fff;font-weight:700;}
+</style>
+</head>
+<body>
+<header>
+  <div class="htitle">Sloth Mode</div>
+  <div class="tabs">
+    <div class="chip on live"><span class="dot"></span>Sloth Mode</div>
+    <div class="chip"><span class="dot"></span>yoga-cardpunch</div>
+    <div class="chip add">＋ 新 session</div>
+  </div>
+</header>
+
+<main>
+  <div class="row ai">
+    <div class="ts">16:42</div>
+    <div class="bubble">起好了。<div class="tool"><b>PowerShell</b>&nbsp;npm start — server on :7878</div></div>
+  </div>
+  <div class="row me">
+    <div class="ts">16:43</div>
+    <div class="bubble">帮我看看登录那个 bug，先别改，跟我说说咋回事</div>
+  </div>
+  <div class="row ai">
+    <div class="ts">16:43</div>
+    <div class="bubble">在看。<div class="tool"><b>Read</b>&nbsp;src/auth.ts</div></div>
+  </div>
+  <div class="row ai">
+    <div class="ts">16:44</div>
+    <div class="bubble"><code>auth.ts:42</code> 的 token 过期判断写反了 —— <code>&lt;</code> 应该是 <code>&gt;</code>。所以刚登录就被当成过期、踢回登录页。要我改吗？</div>
+  </div>
+  <div class="row me">
+    <div class="ts">16:44</div>
+    <div class="bubble">改，改完跑一下登录流程</div>
+  </div>
+</main>
+
+<div class="artbar">
+  <div class="art clr">✕</div>
+  <div class="art">📄 report.html</div>
+  <div class="art">🔗 localhost:3000</div>
+</div>
+
+<footer>
+  <div class="keys">
+    <div class="key accent">⟳ 刷新</div><div class="key accent">✕ 关</div><div class="key accent">📷</div>
+    <div class="key">⏎</div><div class="key">⎋</div><div class="key">⌃C</div><div class="key">▲</div><div class="key">▼</div><div class="key">⇧⇥</div>
+  </div>
+  <div class="bar">
+    <div class="input"><span>说点什么…</span></div>
+    <div class="send">↑</div>
+  </div>
+</footer>
+</body>
+</html>

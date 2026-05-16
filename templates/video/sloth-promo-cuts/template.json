@@ -1,0 +1,67 @@
+{
+  "name": "sloth-promo-cuts",
+  "version": "0.1.0",
+  "tagline": "5-second 9:16 brand intro: 6 hard cuts between zoomed regions of one hero image, drum-synced.",
+  "duration_sec": 5,
+  "aspect_ratio": "9:16",
+  "resolution": "1080x1920",
+  "fps": 30,
+
+  "best_for": [
+    "Project / brand intro when you have ONE strong hero image (mascot, product photo, logo composition)",
+    "MVP demo videos, internal showcase, README hero clip",
+    "Source image with face/focal-point near center (template crops into eyes, mouth, etc. — needs clear features)"
+  ],
+
+  "limitations": [
+    "Single-image source: cuts are zoomed regions of the same image, not real different shots — reads as 'animated still', not real cinematography",
+    "Audio is synthesized (kick + hihat + alternating bass sines via ffmpeg lavfi) — sounds like demo BGM, not a real track",
+    "Text uses ffmpeg drawtext snap-ins — no keyframe animation, no kinetic typography",
+    "Suitable for MVP/demo; NOT production marketing output. If user wants production quality, say so honestly."
+  ],
+
+  "slots": {
+    "hero": {
+      "type": "image",
+      "required": true,
+      "description": "Square or near-square image of mascot/product. Center of image becomes face/macro crops — focal point should be roughly centered. Min 600x600, larger preferred.",
+      "cli": "--hero <path>"
+    },
+    "title": {
+      "type": "text",
+      "required": true,
+      "description": "Main brand title. 1-3 words English, or 4-8 Chinese chars. Shown at ~0.7s mark on shot 3.",
+      "cli": "--title \"...\""
+    },
+    "subtitle": {
+      "type": "text",
+      "required": true,
+      "description": "Tagline. ~6-12 Chinese chars, or short English phrase. Shown at ~2.8s on shot 5.",
+      "cli": "--subtitle \"...\""
+    },
+    "caption": {
+      "type": "text",
+      "required": false,
+      "description": "Final small caption under title on hold shot. Optional.",
+      "cli": "--caption \"...\""
+    }
+  },
+
+  "cli": "node render.mjs --hero <path> --title \"<text>\" --subtitle \"<text>\" [--caption \"<text>\"] --output <path.mp4>",
+
+  "shot_list": [
+    { "t": "0.0-0.7s", "shot": "Wide full body, slow zoom-in" },
+    { "t": "0.7-1.4s", "shot": "Macro crop on glasses/eyes region (320x160 around center-top)" },
+    { "t": "1.4-2.1s", "shot": "Wide + TITLE drawn" },
+    { "t": "2.1-2.8s", "shot": "Macro crop on mouth/lower face (320x200 around center)" },
+    { "t": "2.8-3.5s", "shot": "Wide + SUBTITLE drawn" },
+    { "t": "3.5-5.0s", "shot": "Final hold: TITLE + CAPTION, slow zoom" }
+  ],
+
+  "audio": {
+    "kick_hz": 60,
+    "click_hz": 200,
+    "bpm_implicit": 86,
+    "structure": "Kick + click on every 0.7s beat (matches cut intervals); hihat noise burst on offbeat; alternating C2/G2 bass on every beat"
+  }
+}

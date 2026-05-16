@@ -1,0 +1,314 @@
+// Sloth Mode (internal codename: Lie-Down Work Mode) — stage 0 server.
+// One Node process: tiny HTTP API + serves the phone UI. No framework, no WebSocket
+// (the client polls; a local .jsonl tail is cheap). Run: npm start
+import { createServer } from 'node:http';
+import { networkInterfaces } from 'node:os';
+import { readFileSync, statSync, createReadStream, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join, dirname, resolve, extname, basename } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { newSession, getSession, allSessions, dropSession } from './src/sessions.mjs';
+import { newGenericSession, startGenericSession, isGenericCwd, safeAttachmentName } from './src/generic-session.mjs';
+import { safeUserName, ensureSoulHome, listSoulHomes } from './src/souls.mjs';
+import { findNewTranscript, readRecentTurns, listKnownProjects, transcriptTail } from './src/transcript.mjs';
+import { detectArtifacts, isPreviewable } from './src/artifacts.mjs';
+import { readWaitState, claudeIdFromTranscript } from './src/waiting.mjs';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const PORT = Number(process.env.PORT) || 7878;
+const INDEX_HTML = join(__dirname, 'public', 'index.html');
+const DEFAULT_CWD = process.env.LIEDOWN_DEFAULT_CWD || process.cwd();
+
+function getLanIPv4() {
+  for (const addrs of Object.values(networkInterfaces())) {
+    for (const addr of addrs || []) {
+      if (addr.family === 'IPv4' && !addr.internal && addr.address) return addr.address;
+    }
+  }
+  return null;
+}
+const LAN_IP = getLanIPv4();
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
+  '.svg': 'image/svg+xml', '.webp': 'image/webp', '.pdf': 'application/pdf',
+  '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.m4v': 'video/x-m4v',
+  '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg',
+};
+
+// Decorate url artifacts with an `open` field whose host the phone can actually
+// reach on the same Wi-Fi (localhost -> our LAN IP). File artifacts get a `/file` link.
+function decorateArtifacts(list) {
+  return list.map((a) => {
+    if (a.kind === 'url') {
+      let open = a.value;
+      if (LAN_IP) open = a.value.replace(/^(https?:\/\/)(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?=[:/]|$)/i, `$1${LAN_IP}`);
+      return { ...a, open };
+    }
+    return { ...a, open: '/file?path=' + encodeURIComponent(a.value) };
+  });
+}
+
+// /file is read-only and only serves a path that is *currently* a detected file
+// artifact of some live session — not an arbitrary-file endpoint.
+function isWhitelistedFile(absPath, user) {
+  for (const s of allSessions()) {
+    if (s.owner !== user) continue;          // only the requesting user's own artifacts
+    const tp = s.transcriptPath || (s.transcriptPath = findNewTranscript(s.cwd, s.startedAt));
+    if (!tp) continue;
+    if (detectArtifacts(tp, s.cwd).some(a => a.kind === 'file' && a.value === absPath)) return true;
+  }
+  return false;
+}
+
+// How long a session must be *fully* silent — no new transcript line AND no PTY output — while
+// it still owes the user a response before the phone surfaces the "gone quiet" banner. The
+// dual-signal gate keeps a long render or a long stretch of thinking (both keep the PTY's
+// elapsed timer ticking) from tripping it: only a session dark on BOTH channels counts.
+// The threshold is deliberately well past a normal turn: measured transcript gaps for a single
+// healthy inference run to ~130s on this setup, and tool runs (ffmpeg, npm install, subagents)
+// far longer — so this fires on a genuine hang, not on honest work. The old 90s value sat
+// *below* a normal inference and false-fired constantly.
+const STUCK_MS = 8 * 60 * 1000;
+
+// A session summary with its status refined past the raw PTY heuristic:
+//  - 'waiting' — blocked on a permission/input prompt (Notification hook; most reliable).
+//  - 'stuck'   — claude owes a reply (transcript ends mid-cycle) but has gone fully silent
+//                for STUCK_MS: a hung inference, a crashed-but-alive process, or a prompt
+//                the PTY never picked up. carries `stuckMinutes` for the phone banner.
+//  - 'running'/'idle' — the hook's running/idle, else the PTY heuristic already in summ.
+function sessSummary(s) {
+  if (!s.transcriptPath) s.transcriptPath = findNewTranscript(s.cwd, s.startedAt);
+  const summ = s.summary();
+  if (summ.status === 'exited') return summ;
+  const w = readWaitState(claudeIdFromTranscript(s.transcriptPath));
+  if (w && w.state === 'waiting') {
+    summ.status = 'waiting';
+    if (w.message) summ.waitMessage = w.message;
+    return summ;
+  }
+  const tail = s.transcriptPath ? transcriptTail(s.transcriptPath) : null;
+  if (tail && tail.incomplete) {
+    const quietFor = Math.min(Date.now() - s.lastOutputAt, Date.now() - tail.ts);
+    if (quietFor > STUCK_MS) {
+      summ.status = 'stuck';
+      summ.stuckMinutes = Math.max(1, Math.round(quietFor / 60000));
+      return summ;
+    }
+  }
+  if (w) summ.status = w.state === 'running' ? 'running' : 'idle';
+  return summ;
+}
+
+function send(res, code, type, payload) {
+  res.writeHead(code, { 'content-type': type });
+  res.end(payload);
+}
+function sendJson(res, code, obj) { send(res, code, 'application/json', JSON.stringify(obj)); }
+async function readBody(req) {
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  if (!chunks.length) return {};
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return {}; }
+}
+
+// The phone identifies itself with a `liedown_user` cookie (set via POST /api/whoami).
+// Family-trust level: the name picks which soul home to use — it is NOT a security
+// boundary (the tunnel URL is). Returns a sanitized name, or null if unset/unusable.
+function getUser(req) {
+  const m = /(?:^|;\s*)liedown_user=([^;]*)/.exec(String(req.headers.cookie || ''));
+  if (!m) return null;
+  let raw; try { raw = decodeURIComponent(m[1]); } catch { return null; }
+  return safeUserName(raw);
+}
+
+// Image upload: the phone POSTs raw image bytes (Content-Type = the image mime,
+// ?name=<original filename>). We write it under <cwd>/.liedown-uploads/ and hand back a
+// path *relative to cwd* — no spaces, and `claude` resolves it from the session's cwd.
+const MAX_UPLOAD = 25 * 1024 * 1024;
+const GENERIC_MAX_UPLOAD = 500 * 1024 * 1024;   // generic sessions accept video / large attachments
+const UPLOAD_DIR = '.liedown-uploads';
+const EXT_FROM_MIME = { 'image/png': '.png', 'image/jpeg': '.jpg', 'image/gif': '.gif', 'image/webp': '.webp', 'image/svg+xml': '.svg', 'image/bmp': '.bmp', 'image/heic': '.heic' };
+async function readRawBody(req, limit) {
+  const chunks = []; let n = 0;
+  for await (const c of req) { n += c.length; if (n > limit) throw new Error('too large'); chunks.push(c); }
+  return Buffer.concat(chunks);
+}
+function safeUploadName(rawName, mime) {
+  let base = basename(String(rawName || '').replace(/\\/g, '/')).replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\.+/, '').slice(-64);
+  let ext = extname(base).toLowerCase();
+  if (!ext) { ext = EXT_FROM_MIME[(mime || '').toLowerCase()] || '.png'; base += ext; }
+  const stem = base.slice(0, base.length - ext.length) || 'image';
+  return Date.now().toString(36) + '-' + stem + ext;
+}
+
+const SESSION_ROUTE = /^\/api\/sessions\/([a-z0-9]+)(?:\/(input|key|kill|upload|start))?$/i;
+
+const server = createServer(async (req, res) => {
+  try {
+    const { pathname } = new URL(req.url, 'http://localhost');
+    const user = getUser(req);
+
+    if (req.method === 'GET' && pathname === '/') {
+      // no-store: iOS home-screen PWAs cache HTML hard; we want every launch to pull fresh.
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+      return res.end(readFileSync(INDEX_HTML));
+    }
+    // Who is on this phone? GET reports the current user (from the cookie) + the existing
+    // soul homes for the quick-pick. POST claims a name: ensures that user's soul home
+    // exists and sets the `liedown_user` cookie. Family-trust: a name, not a password.
+    if (pathname === '/api/whoami') {
+      if (req.method === 'GET') return sendJson(res, 200, { user, users: listSoulHomes() });
+      if (req.method === 'POST') {
+        const body = await readBody(req);
+        const name = safeUserName(body.name);
+        if (!name) return sendJson(res, 400, { error: 'A name is required (letters, digits, or Chinese characters)' });
+        ensureSoulHome(name);
+        res.writeHead(200, {
+          'content-type': 'application/json',
+          // 1-year cookie; SameSite=Lax survives the tunnel; no Secure flag so it also
+          // works over plain-http on the LAN.
+          'set-cookie': `liedown_user=${encodeURIComponent(name)}; Path=/; Max-Age=31536000; SameSite=Lax`,
+        });
+        return res.end(JSON.stringify({ user: name }));
+      }
+    }
+    if (req.method === 'GET' && pathname === '/file') {
+      const raw = new URL(req.url, 'http://localhost').searchParams.get('path') || '';
+      let abs; try { abs = resolve(raw); } catch { return sendJson(res, 400, { error: 'bad path' }); }
+      if (!isPreviewable(abs)) return sendJson(res, 415, { error: 'not previewable' });
+      if (!isWhitelistedFile(abs, user)) return sendJson(res, 403, { error: 'not a known artifact' });
+      let st; try { st = statSync(abs); } catch { return sendJson(res, 404, { error: 'gone' }); }
+      if (!st.isFile()) return sendJson(res, 404, { error: 'gone' });
+      const type = MIME[extname(abs).toLowerCase()] || 'application/octet-stream';
+      // iOS Safari refuses to play <video>/<audio> over a plain 200 — it requires
+      // 206 Partial Content with a Range echo. Always advertise Accept-Ranges so
+      // the browser knows to seek; honor any Range header it sends back.
+      const range = req.headers.range;
+      if (range) {
+        const m = /^bytes=(\d*)-(\d*)$/.exec(String(range));
+        if (m) {
+          const total = st.size;
+          let start = m[1] === '' ? NaN : Number(m[1]);
+          let end   = m[2] === '' ? NaN : Number(m[2]);
+          if (Number.isNaN(start) && !Number.isNaN(end)) { start = total - end; end = total - 1; }
+          else if (!Number.isNaN(start) && Number.isNaN(end)) { end = total - 1; }
+          if (Number.isFinite(start) && Number.isFinite(end) && start >= 0 && end < total && start <= end) {
+            res.writeHead(206, {
+              'content-type': type,
+              'content-length': end - start + 1,
+              'content-range': `bytes ${start}-${end}/${total}`,
+              'accept-ranges': 'bytes',
+              'cache-control': 'no-store',
+            });
+            return createReadStream(abs, { start, end }).pipe(res);
+          }
+          res.writeHead(416, { 'content-range': `bytes */${total}` });
+          return res.end();
+        }
+      }
+      res.writeHead(200, { 'content-type': type, 'content-length': st.size, 'accept-ranges': 'bytes', 'cache-control': 'no-store' });
+      return createReadStream(abs).pipe(res);
+    }
+    if (req.method === 'GET' && pathname === '/api/projects') {
+      if (!user) return sendJson(res, 401, { error: 'no user' });
+      return sendJson(res, 200, { projects: listKnownProjects() });
+    }
+    if (pathname === '/api/sessions') {
+      if (!user) return sendJson(res, 401, { error: 'no user' });
+      if (req.method === 'GET') return sendJson(res, 200, { sessions: allSessions().filter(s => s.owner === user).map(sessSummary) });
+      if (req.method === 'POST') {
+        const body = await readBody(req);
+        const cwd = typeof body.cwd === 'string' ? body.cwd.trim() : '';
+        // Don't silently fall back to the server's own dir — a missing cwd means the client
+        // sent something wrong; surface it instead of spawning claude in H:\Lie-Down Work Mode.
+        if (!cwd) return sendJson(res, 400, { error: 'A working directory (cwd) is required — got an empty one' });
+        if (!existsSync(cwd)) return sendJson(res, 400, { error: 'Directory does not exist: ' + cwd });
+        const s = newSession(cwd, user);
+        return sendJson(res, 200, { id: s.id });
+      }
+    }
+    // Generic session: spawn claude in a per-task workspace under .liedown-work/<id>/.
+    // Client flow: POST here with { intent } → upload any attachments to /upload → POST /start.
+    // The two-step (create then start) is so attachments are in place before claude reads INTENT.md.
+    if (req.method === 'POST' && pathname === '/api/sessions/generic') {
+      if (!user) return sendJson(res, 401, { error: 'no user' });
+      const body = await readBody(req);
+      const intent = (typeof body.intent === 'string' ? body.intent : '').trim();
+      if (!intent) return sendJson(res, 400, { error: 'An intent (task description) is required — got an empty one' });
+      const s = newGenericSession(intent, user);
+      return sendJson(res, 200, { id: s.id, cwd: s.cwd });
+    }
+    const m = pathname.match(SESSION_ROUTE);
+    if (m) {
+      if (!user) return sendJson(res, 401, { error: 'no user' });
+      const s = getSession(m[1]);
+      // 404 (not 403) when the session belongs to someone else — don't reveal it exists.
+      if (!s || s.owner !== user) return sendJson(res, 404, { error: 'no such session' });
+      const action = m[2];
+
+      if (req.method === 'GET' && !action) {
+        const summ = sessSummary(s);          // resolves s.transcriptPath as a side effect
+        const turns = s.transcriptPath ? readRecentTurns(s.transcriptPath, 25) : [];
+        const artifacts = s.transcriptPath ? decorateArtifacts(detectArtifacts(s.transcriptPath, s.cwd)) : [];
+        return sendJson(res, 200, { ...summ, turns, artifacts, transcriptPath: s.transcriptPath });
+      }
+      if (req.method === 'POST' && action === 'input') {
+        const body = await readBody(req);
+        s.send(body.text ?? '');
+        return sendJson(res, 200, { ok: true });
+      }
+      if (req.method === 'POST' && action === 'upload') {
+        // Two flavors share this endpoint, branched on whether the session lives in a generic
+        // workspace: project sessions accept image/* up to 25MB into .liedown-uploads/ (the
+        // pre-existing "snap a photo, send it to claude" flow); generic sessions accept any
+        // mime up to 500MB into in/ (where AGENT.md tells claude attachments live).
+        const generic = isGenericCwd(s.cwd);
+        const limit = generic ? GENERIC_MAX_UPLOAD : MAX_UPLOAD;
+        const mime = String(req.headers['content-type'] || '');
+        if (!generic && !/^image\//i.test(mime)) return sendJson(res, 415, { error: 'Images only (content-type must be image/*)' });
+        let buf;
+        try { buf = await readRawBody(req, limit); }
+        catch { return sendJson(res, 413, { error: `File too large (limit ${Math.round(limit / 1024 / 1024)}MB)` }); }
+        if (!buf.length) return sendJson(res, 400, { error: 'Empty file' });
+        const rawName = new URL(req.url, 'http://localhost').searchParams.get('name') || '';
+        const subdir = generic ? 'in' : UPLOAD_DIR;
+        const dir = join(s.cwd, subdir);
+        try { mkdirSync(dir, { recursive: true }); } catch (e) { return sendJson(res, 500, { error: 'Failed to create directory: ' + ((e && e.message) || e) }); }
+        const fname = generic ? safeAttachmentName(rawName, mime, dir) : safeUploadName(rawName, mime);
+        try { writeFileSync(join(dir, fname), buf); }
+        catch (e) { return sendJson(res, 500, { error: 'Failed to write file: ' + ((e && e.message) || e) }); }
+        // posix-style relative path so it survives the TUI verbatim and `claude` resolves it from cwd
+        const rel = subdir + '/' + fname;
+        return sendJson(res, 200, { path: rel, bytes: buf.length });
+      }
+      // Kicks off a generic session by sending the bootstrap one-liner that points claude
+      // at AGENT.md + INTENT.md. Client calls this AFTER all attachments are uploaded so
+      // claude sees a complete in/ on first read.
+      if (req.method === 'POST' && action === 'start') {
+        if (!isGenericCwd(s.cwd)) return sendJson(res, 400, { error: 'start is only valid for generic sessions' });
+        startGenericSession(s);
+        return sendJson(res, 200, { ok: true });
+      }
+      if (req.method === 'POST' && action === 'key') {
+        const body = await readBody(req);
+        s.sendKey(String(body.key || ''));
+        return sendJson(res, 200, { ok: true });
+      }
+      if ((req.method === 'POST' && action === 'kill') || req.method === 'DELETE') {
+        dropSession(s.id);
+        return sendJson(res, 200, { ok: true });
+      }
+    }
+    sendJson(res, 404, { error: 'not found' });
+  } catch (e) {
+    sendJson(res, 500, { error: String((e && e.message) || e) });
+  }
+});
+
+server.listen(PORT, '0.0.0.0', () => {
+  const lanIp = getLanIPv4();
+  console.log(`Sloth Mode server up: http://localhost:${PORT}`);
+  if (lanIp) console.log(`On your phone (same Wi-Fi): http://${lanIp}:${PORT}`);
+  else console.log(`On your phone (same Wi-Fi): http://<this-pc-LAN-ip>:${PORT}`);
+});

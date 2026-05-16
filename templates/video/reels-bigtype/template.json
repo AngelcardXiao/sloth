@@ -1,0 +1,98 @@
+{
+  "name": "reels-bigtype",
+  "version": "0.1.0",
+  "tagline": "5-second 9:16 big-type intro: cream/solid bg, HUGE single-phrase typography filling the screen one word at a time, hero image is supporting cast not lead.",
+  "duration_sec": 5,
+  "aspect_ratio": "9:16",
+  "resolution": "1080x1920",
+  "fps": 30,
+
+  "best_for": [
+    "Brand/idea intro where the tagline is more compelling than the visual",
+    "Manifesto-style content (each phrase deserves its own full screen)",
+    "Hero image is iconic but you don't want to lean on it visually (logo/mascot is too small or already overused)",
+    "When 'sloth-promo-cuts' would feel too 'about the picture' and not enough 'about the message'"
+  ],
+
+  "limitations": [
+    "Audio is synthesized bell-pluck + soft pad (lavfi sine) — feels lighter than promo-cuts but still demo-grade, not a real BGM track",
+    "Text is drawtext snap-in — no smooth scale/rotate easing, no kinetic typography",
+    "Hero image only appears in last 2 shots — if user wants the hero front-and-center the whole time, pick 'sloth-promo-cuts' instead",
+    "Solid color bg means no atmospheric depth — this is intentional but reads 'flat'"
+  ],
+
+  "format_dna": {
+    "look": "Cream/warm-pastel bg + dark heavy display text + tiny accent shapes",
+    "rhythm": "Each phrase its own ~0.9s shot; bell-pop on each phrase entry",
+    "image_role": "Decoration only — appears small in last 2 shots; tagline does the storytelling",
+    "color_logic": "1 bg color + 1 dark text + 1 saturated accent (3-color rule)",
+    "viral_references": "Notion/Linear/Vercel-style brand intros, IG Reels manifesto posts, Liquid Death-style typography ads"
+  },
+
+  "slots": {
+    "hero": {
+      "type": "image",
+      "required": true,
+      "description": "Hero image (mascot/logo). Used small/medium in shots 4-5 only. Square preferred.",
+      "cli": "--hero <path>"
+    },
+    "word1": {
+      "type": "text",
+      "required": true,
+      "description": "First big phrase. Short — 3-4 Chinese chars or 1-3 English words. Will be HUGE.",
+      "cli": "--word1 \"...\""
+    },
+    "word2": {
+      "type": "text",
+      "required": true,
+      "description": "Second big phrase. Same length range as word1. Different color from word1 for contrast.",
+      "cli": "--word2 \"...\""
+    },
+    "title": {
+      "type": "text",
+      "required": true,
+      "description": "Brand name shown when hero appears (shot 4).",
+      "cli": "--title \"...\""
+    },
+    "subtitle": {
+      "type": "text",
+      "required": true,
+      "description": "Final tagline on hold shot.",
+      "cli": "--subtitle \"...\""
+    },
+    "caption": {
+      "type": "text",
+      "required": false,
+      "description": "Smaller caption under subtitle on final hold.",
+      "cli": "--caption \"...\""
+    },
+    "bg_color": {
+      "type": "color",
+      "required": false,
+      "default": "#fff4d6",
+      "description": "Background hex. Default cream. Try #ffe5b4 (peach), #ffffff (clean), #1a1a1a (dark mode w/ light text).",
+      "cli": "--bg-color \"#...\""
+    },
+    "accent_color": {
+      "type": "color",
+      "required": false,
+      "default": "#d35400",
+      "description": "Accent color used on word2.",
+      "cli": "--accent-color \"#...\""
+    }
+  },
+
+  "cli": "node render.mjs --hero <path> --word1 \"<txt>\" --word2 \"<txt>\" --title \"<txt>\" --subtitle \"<txt>\" [--caption \"<txt>\"] [--bg-color \"#hex\"] [--accent-color \"#hex\"] --output <path.mp4>",
+
+  "shot_list": [
+    { "t": "0.0-0.9s", "shot": "Cream bg + WORD1 huge dark, slight bounce" },
+    { "t": "0.9-1.8s", "shot": "Cream bg + WORD2 huge accent color" },
+    { "t": "1.8-2.7s", "shot": "Cream bg + WORD1 + WORD2 stacked, both small (recap)" },
+    { "t": "2.7-3.6s", "shot": "Cream bg + small hero (corner) + TITLE big" },
+    { "t": "3.6-5.0s", "shot": "Cream bg + medium hero (center) + TITLE on top + SUBTITLE/CAPTION below, hold" }
+  ],
+
+  "audio": {
+    "structure": "Bell pop (sine f=880 with fast exp decay) on each shot entry; soft pad chord underneath; no kick — keeps it light/feed-friendly"
+  }
+}

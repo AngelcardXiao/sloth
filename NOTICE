@@ -1,0 +1,83 @@
+Sloth Mode
+Copyright (c) 2026 Xin Chen.
+
+  Sloth Mode = Open-source automation tool + closed-source identity.
+  Positioning: AI-native "lying-down creation" brand/IP +
+               open-source developer-automation tool.
+
+  Trademark: SLOTH MODE — USPTO Serial 99821625
+             (Class 009, filed 2026-05-13, § 1(b) Intent to Use)
+
+================================================================================
+SOFTWARE LICENSE
+================================================================================
+
+This product includes software developed by Xin Chen, distributed under the
+GNU Affero General Public License, version 3 or later ("AGPL-3.0-or-later").
+The full text of the license is in the file LICENSE in this distribution.
+
+Source code, build scripts, configuration files, code-level documentation,
+and technical architecture in this repository are subject to the AGPL.
+
+================================================================================
+BRAND, MASCOT, AND VISUAL ASSETS — NOT OPEN SOURCE
+================================================================================
+
+The following are PROPRIETARY intellectual property of Xin Chen and are
+EXCLUDED from the AGPL grant. They are reserved and not licensed to recipients
+of this software:
+
+  * The name "Sloth Mode" and all transliterations
+  * The Sloth Mode sloth mascot character (matte-vinyl designer-toy sloth with
+    AI smart sunglasses, half-lidded expression, lying pose, sloth claws)
+  * The eight Mode variants (Night Coder, Commander, Debug Zzz, Receipt Mode,
+    Vacation Mode, Boss Mode, Chill Compile, Blank Mode)
+  * Brand slogans:
+      - "Not lazy. Just automated."
+      - "Lazy body. Builder mind."
+      - "躺着写程序，让 AI 把工作自动完成。"
+  * The canonical brand definition sentence
+  * Logos, wordmarks, and stylized renderings
+  * Visual identity (color system, lighting aesthetic, world-building)
+  * Posters, brand boards, marketing artwork
+  * Prompt systems and prompt templates for brand artwork
+  * 3D models, plush designs, blind-box figures, merchandise designs
+  * Avatars, social-media profile images, sticker packs, emote packs
+
+See:
+  * TRADEMARKS.md            — trademark and brand usage policy (permitted
+                               nominative fair use; prohibited uses; how to
+                               request permission)
+  * BRAND-ASSETS-LICENSE.md  — explicit "no license granted" for brand assets,
+                               for license scanners and human readers
+  * BRAND.md                 — friendly explainer of the open-source code +
+                               closed brand/IP model
+
+The AGPL-3.0-or-later license covers ONLY the code. It does not grant any
+rights, express or implied, to the brand, mascot, visual identity, or other
+proprietary assets named above.
+
+================================================================================
+THIRD-PARTY COMPONENTS
+================================================================================
+
+This software uses the following third-party open-source components, each
+under its own license. These notices are provided for attribution and do not
+extend or modify the licenses of either the third-party components or this
+software.
+
+  * node-pty (MIT) — https://github.com/microsoft/node-pty
+
+Recipients are responsible for compliance with all applicable third-party
+licenses. Consult each component's own LICENSE file for terms.
+
+================================================================================
+INQUIRIES
+================================================================================
+
+For licensing inquiries (commercial code license, brand-asset usage,
+co-branding, merchandise authorization, partnerships):
+open an issue at the public code repository, or contact Xin Chen directly.
+
+================================================================================
+                                                              Effective: 2026

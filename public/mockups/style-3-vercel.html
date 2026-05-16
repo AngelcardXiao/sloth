@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>样板 3 · Vercel / Geist</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    color-scheme:dark;
+    --bg:#000; --bg2:#0a0a0a; --panel:#111; --line:#2e2e2e; --line2:#444;
+    --fg:#ededed; --fg2:#a1a1a1; --fg3:#666;
+    --blue:#0070f3; --green:#0cce6b; --pink:#ff0080;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;margin:0;padding:0;}
+  html,body{height:100%;background:var(--bg);color:var(--fg);
+    font:15px/1.5 "Inter",-apple-system,system-ui,sans-serif;-webkit-font-smoothing:antialiased;letter-spacing:-.011em;}
+  body{display:flex;flex-direction:column;overflow:hidden;}
+  ::-webkit-scrollbar{display:none;}
+  .mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace;}
+
+  header{flex:0 0 auto;padding:calc(env(safe-area-inset-top) + 12px) 16px 12px;background:rgba(0,0,0,.8);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-bottom:1px solid var(--line);}
+  .brand{display:flex;align-items:center;gap:9px;margin-bottom:13px;}
+  .brand .tri{width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-bottom:15px solid #fff;}
+  .brand b{font-weight:700;font-size:16px;letter-spacing:-.02em;}
+  .brand .sl{color:var(--fg3);font-weight:400;} .brand .pg{color:var(--fg2);}
+  .tabs{display:flex;gap:7px;overflow-x:auto;}
+  .chip{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:6px;border:1px solid var(--line);background:var(--bg2);color:var(--fg2);font-size:13px;font-weight:500;white-space:nowrap;}
+  .chip.on{background:#fff;color:#000;border-color:#fff;}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--fg3);}
+  .chip.on .dot{background:#000;} .chip.live .dot{background:var(--green);}
+  .chip.add{background:transparent;color:var(--fg);border-style:dashed;font-weight:600;}
+
+  main{flex:1 1 auto;min-height:0;overflow-y:auto;padding:20px 16px 8px;display:flex;flex-direction:column;gap:18px;}
+  .blk{max-width:100%;}
+  .lbl{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;margin-bottom:7px;}
+  .lbl.ai{color:var(--fg2);} .lbl.me{color:var(--blue);}
+  .lbl .t{color:var(--fg3);font-weight:400;letter-spacing:0;text-transform:none;font-size:12px;}
+  .txt{font-size:15px;line-height:1.6;color:var(--fg);}
+  .txt code{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:13px;background:#fff1;border:1px solid var(--line);padding:1px 6px;border-radius:5px;color:#fff;}
+  .tool{margin-top:9px;display:block;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg2);
+    font:12px/1.4 "JetBrains Mono",ui-monospace,monospace;color:var(--fg2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .tool b{color:var(--fg);font-weight:600;}
+  .me .txt{padding-left:12px;border-left:2px solid var(--blue);}
+
+  .artbar{flex:0 0 auto;display:flex;gap:7px;padding:9px 16px;background:var(--bg);border-top:1px solid var(--line);overflow-x:auto;}
+  .art{flex:0 0 auto;padding:6px 11px;border-radius:6px;border:1px solid var(--line2);background:var(--bg2);color:var(--fg);font-size:12px;font-weight:500;white-space:nowrap;}
+  .art.clr{border-color:var(--line);color:var(--fg3);padding:6px 9px;}
+
+  footer{flex:0 0 auto;padding:9px 12px calc(env(safe-area-inset-bottom) + 9px);background:rgba(0,0,0,.85);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border-top:1px solid var(--line);}
+  .keys{display:flex;gap:6px;overflow-x:auto;margin-bottom:9px;}
+  .key{flex:0 0 auto;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg2);color:var(--fg2);font-size:12px;font-weight:500;white-space:nowrap;}
+  .key.accent{color:var(--fg);border-color:var(--line2);}
+  .bar{display:flex;gap:8px;align-items:flex-end;}
+  .input{flex:1;min-height:36px;padding:9px 12px;border-radius:8px;border:1px solid var(--line2);background:var(--bg);color:var(--fg);font-size:15px;display:flex;align-items:center;}
+  .input span{color:var(--fg3);}
+  .send{flex:0 0 auto;padding:0 18px;height:36px;border-radius:8px;background:#fff;color:#000;font-size:13px;font-weight:700;display:flex;align-items:center;letter-spacing:-.01em;}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="tri"></span><b>Sloth</b><span class="sl">/</span><span class="pg">mode</span></div>
+  <div class="tabs">
+    <div class="chip on live"><span class="dot"></span>Sloth Mode</div>
+    <div class="chip"><span class="dot"></span>yoga-cardpunch</div>
+    <div class="chip add">＋ New</div>
+  </div>
+</header>
+
+<main>
+  <div class="blk"><div class="lbl ai">Claude<span class="t">· 16:42</span></div>
+    <div class="txt">起好了。<div class="tool"><b>PowerShell</b>&nbsp;npm start — server on :7878</div></div></div>
+  <div class="blk"><div class="lbl me">你<span class="t">· 16:43</span></div>
+    <div class="txt">帮我看看登录那个 bug，先别改，跟我说说咋回事</div></div>
+  <div class="blk"><div class="lbl ai">Claude<span class="t">· 16:43</span></div>
+    <div class="txt">在看。<div class="tool"><b>Read</b>&nbsp;src/auth.ts</div></div></div>
+  <div class="blk"><div class="lbl ai">Claude<span class="t">· 16:44</span></div>
+    <div class="txt"><code>auth.ts:42</code> 的 token 过期判断写反了 —— <code>&lt;</code> 应该是 <code>&gt;</code>。所以刚登录就被当过期、踢回登录页。要我改吗？</div></div>
+  <div class="blk"><div class="lbl me">你<span class="t">· 16:44</span></div>
+    <div class="txt">改，改完跑一下登录流程</div></div>
+</main>
+
+<div class="artbar">
+  <div class="art clr">✕</div>
+  <div class="art">📄 report.html</div>
+  <div class="art">🔗 localhost:3000</div>
+</div>
+
+<footer>
+  <div class="keys">
+    <div class="key accent">⟳ 刷新</div><div class="key accent">✕ 关</div><div class="key accent">📷</div>
+    <div class="key">⏎</div><div class="key">⎋</div><div class="key">⌃C</div><div class="key">▲</div><div class="key">▼</div><div class="key">⇧⇥</div>
+  </div>
+  <div class="bar">
+    <div class="input"><span>说点什么…</span></div>
+    <div class="send">Send</div>
+  </div>
+</footer>
+</body>
+</html>

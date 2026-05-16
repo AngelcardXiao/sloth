@@ -1,0 +1,33 @@
+# deps
+node_modules/
+
+# runtime / local junk
+*.log
+*.log.err
+.liedown-uploads/
+.liedown-work/
+.liedown-souls/
+spike-pty.log
+tunnel.log
+tunnel.log.err
+server.out.log
+server.err.log
+test.out.log
+test.err.log
+
+# editor / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# === Closed-IP carve-out — see BRAND.md ===
+# These are author's private brand/IP assets, not covered by AGPL. Canonical copy
+# lives in the separate private repo (H:\sloth-mode-ip-private\). Never push from
+# this public repo.
+Sloth_Mode_IP_Development_Package/
+Sloth_Mode_IP_Development_Package.zip
+URL.txt
+EXTERNAL_URL.md
+watch-tunnel-url.out.log
+watch-tunnel-url.err.log
