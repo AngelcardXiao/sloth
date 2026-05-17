@@ -7,6 +7,7 @@ node_modules/
 .liedown-uploads/
 .liedown-work/
 .liedown-souls/
+.liedown-state/
 STATE.md
 
 spike-pty.log

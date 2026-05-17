@@ -1,20 +1,24 @@
-// Lie-Down Work Mode — STATE.md session snapshots.
+// Lie-Down Work Mode — automatic session snapshots (hang / crash backstop).
 //
-// The server drops a STATE.md into every tracked session's working dir on a fixed
-// heartbeat. The point: when a session breaks — a hung inference, a crash, a closed
-// phone — a fresh `claude`, or the user, opens STATE.md and sees where things stood
-// plus the one command to resume the whole conversation.
+// The server drops a snapshot into <cwd>/.liedown-state/session-<id>.md on a fixed
+// heartbeat. The point: when a session breaks BEFORE it can wrap up — a hung
+// inference, a crash, a closed phone — a fresh `claude`, or the user, can still see
+// where things stood plus the one command to resume the whole conversation.
+//
+// This is the *backstop*, not the main event. The curated, agent-maintained project
+// state lives in STATE.md — the "now" doc (one-line status, what's in progress, next
+// steps, what's pending deploy), overwritten deliberately at wrap-up. This auto file
+// only catches the gap between those deliberate updates — exactly the mid-work hang
+// that STATE.md, being updated at wrap-up, would miss. The two never share a file:
+// STATE.md is hand-written judgement, this is a machine dump.
 //
 // Why the *server* writes this and not a Claude Code hook: a Stop / SessionEnd hook
-// only fires when a session ends *cleanly*. The failure we most need to survive — a
-// claude frozen mid-inference — never "stops", so the hook never runs. The server is
-// a separate process and a watchdog; it keeps writing while the session is dead.
-//
-// Inspired by claude-mem, but server-side and dependency-free: plain markdown, no
-// SQLite, no vector DB, no background worker. It pairs with the auto-memory MEMORY.md
-// (durable facts) — STATE.md is the *in-progress working state*.
-import { writeFileSync } from 'node:fs';
+// only fires when a session ends cleanly. A claude frozen mid-inference never "stops",
+// so the hook never runs. The server is a separate watchdog process; it keeps writing.
+import { writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+
+const SNAPSHOT_DIR = '.liedown-state';
 
 function fmtTime(ts) {
   const n = Number(ts) || 0;
@@ -51,7 +55,7 @@ function oneLine(str, max) {
   return t.length > max ? t.slice(0, max - 1) + '…' : t;
 }
 
-// Pure: render a session's state as STATE.md markdown. Exported so it can be tested
+// Pure: render a session's auto snapshot as markdown. Exported so it can be tested
 // without a running server.
 //   s     — session: { id, cwd, owner?, startedAt, transcriptPath? }
 //   summ  — refined summary: { status, stuckMinutes?, waitMessage? }
@@ -60,11 +64,12 @@ export function renderState(s, summ, turns) {
   turns = Array.isArray(turns) ? turns : [];
   const lastTs = turns.length ? (Date.parse(turns[turns.length - 1].ts) || 0) : 0;
   const L = [];
-  L.push('# STATE — Lie-Down session snapshot');
+  L.push('# Session snapshot — Lie-Down (auto / hang backstop)');
   L.push('');
-  L.push('<!-- Auto-written by the Lie-Down server every ~20s. Always reflects the last');
-  L.push('     known state of this session, including the moment it may have hung.');
-  L.push('     Read-only — hand edits are overwritten on the next heartbeat. -->');
+  L.push('<!-- Auto-written by the Lie-Down server every ~20s: the last known state of');
+  L.push('     this session, including the moment it may have hung. Read-only.');
+  L.push('     The CURATED project state is STATE.md in the working dir — not this file.');
+  L.push('     This is only the machine backstop for a break before the next wrap-up. -->');
   L.push('');
   L.push(statusLine(summ));
   L.push('');
@@ -105,15 +110,20 @@ export function renderState(s, summ, turns) {
     }
   }
   L.push('---');
-  L.push('_Lie-Down Work Mode · STATE.md auto-snapshot · pairs with the MEMORY.md auto-memory._');
+  L.push('_Lie-Down Work Mode · auto session snapshot · curated state → STATE.md · durable facts → MEMORY.md._');
   return L.join('\n') + '\n';
 }
 
-// Write <cwd>/STATE.md. Never throws — a snapshot failure (a project dir went away, a
-// disk hiccup) must not disturb the server heartbeat. Returns true on success.
+// Write <cwd>/.liedown-state/session-<id>.md. Never throws — a snapshot failure (a
+// project dir went away, a disk hiccup) must not disturb the server heartbeat.
+// Returns true on success. NOTE: deliberately NOT <cwd>/STATE.md — that name is
+// reserved for the curated, agent-maintained project state, which a 20s heartbeat
+// must never clobber.
 export function writeSessionState(s, summ, turns) {
   try {
-    writeFileSync(join(s.cwd, 'STATE.md'), renderState(s, summ, turns));
+    const dir = join(s.cwd, SNAPSHOT_DIR);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `session-${s.id}.md`), renderState(s, summ, turns));
     return true;
   } catch {
     return false;

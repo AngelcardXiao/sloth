@@ -2,6 +2,19 @@
 
 All notable changes to Lie-Down Work Mode. Version = `package.json` `version`.
 
+## 0.2.3 — 2026-05-16
+
+### Changed — STATE.md is the *curated* project state; auto snapshots moved aside
+- v0.2.2's auto snapshot wrote `<cwd>/STATE.md` every 20s. But STATE.md is far more
+  valuable as the curated, agent-maintained "current state" doc — one-line status,
+  what's in progress, next steps, what's pending deploy — overwritten deliberately at
+  wrap-up. A 20s heartbeat would clobber that.
+- The auto snapshot now writes `<cwd>/.liedown-state/session-<id>.md` instead: a
+  per-session, gitignored hang/crash backstop. It only catches the gap between the
+  curated STATE.md's deliberate updates — the mid-work hang STATE.md alone would miss.
+- `STATE.md` is now reserved for the curated state, maintained per a read-first /
+  overwrite-at-wrap-up discipline (this repo keeps one locally; it is gitignored).
+
 ## 0.2.2 — 2026-05-16
 
 ### Added — STATE.md session snapshots (crash / hang recovery)

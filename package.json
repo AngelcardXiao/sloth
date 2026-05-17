@@ -1,6 +1,6 @@
 {
   "name": "sloth-mode",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "description": "Sloth Mode — Phone as Claude Code frontend. Lazy body, builder mind. Review and steer N `claude` sessions lying down while AI agents auto-complete the work.",
   "type": "module",
