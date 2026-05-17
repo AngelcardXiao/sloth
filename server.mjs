@@ -12,6 +12,7 @@ import { safeUserName, ensureSoulHome, listSoulHomes } from './src/souls.mjs';
 import { findNewTranscript, readRecentTurns, listKnownProjects, transcriptTail } from './src/transcript.mjs';
 import { detectArtifacts, isPreviewable } from './src/artifacts.mjs';
 import { readWaitState, claudeIdFromTranscript } from './src/waiting.mjs';
+import { writeSessionState } from './src/state-snapshot.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 7878;
@@ -76,6 +77,12 @@ function isWhitelistedFile(absPath, user) {
 // inference run to ~130s on this setup. The old 90s value sat *below* a normal
 // inference and false-fired constantly.
 const STUCK_MS = 8 * 60 * 1000;
+
+// How often the server snapshots every tracked session to <cwd>/STATE.md. The heartbeat
+// runs in *this* process — independent of the phone polling and of the claude session
+// itself — so a session frozen mid-inference (which never cleanly "stops") is still
+// captured: the last STATE.md lands within STATE_SNAPSHOT_MS of the hang.
+const STATE_SNAPSHOT_MS = 20 * 1000;
 
 // A session summary with its status refined past the raw PTY heuristic:
 //  - 'waiting' — blocked on a permission/input prompt (Notification hook; most reliable).
@@ -326,3 +333,17 @@ server.listen(PORT, '0.0.0.0', () => {
   if (lanIp) console.log(`On your phone (same Wi-Fi): http://${lanIp}:${PORT}`);
   else console.log(`On your phone (same Wi-Fi): http://<this-pc-LAN-ip>:${PORT}`);
 });
+
+// Server-side watchdog: snapshot every tracked session to <cwd>/STATE.md on a fixed
+// heartbeat. Because this loop lives in the server process, a claude session frozen
+// mid-inference — which never cleanly "stops" and so could never trigger a Stop /
+// SessionEnd hook — is still captured. One bad session must not stall the heartbeat.
+setInterval(() => {
+  for (const s of allSessions()) {
+    try {
+      const summ = sessSummary(s);                                         // resolves s.transcriptPath
+      const turns = s.transcriptPath ? readRecentTurns(s.transcriptPath, 12) : [];
+      writeSessionState(s, summ, turns);
+    } catch { /* skip this session this beat — try again next heartbeat */ }
+  }
+}, STATE_SNAPSHOT_MS);

@@ -2,6 +2,22 @@
 
 All notable changes to Lie-Down Work Mode. Version = `package.json` `version`.
 
+## 0.2.2 — 2026-05-16
+
+### Added — STATE.md session snapshots (crash / hang recovery)
+- The server now writes a live `STATE.md` into each tracked session's working dir
+  every ~20s: current status, last activity, the recent conversation turns, and the
+  one command to resume the whole thing (`claude --resume` + the transcript path).
+- It is written by the *server* process, not the session — so when a `claude` session
+  hangs (frozen mid-inference, the 2026-05-16 incident), the snapshot still lands. A
+  Stop / SessionEnd hook cannot do this: a hung session never cleanly "stops", so the
+  hook never fires. The server is a separate watchdog process and keeps writing.
+- Inspired by claude-mem, but server-side and dependency-free — plain markdown, no
+  SQLite, no vector DB, no background worker. Pairs with the auto-memory `MEMORY.md`
+  (durable facts); `STATE.md` is the *in-progress working state*.
+- New `src/state-snapshot.mjs` (pure `renderState` + `writeSessionState`); regression
+  test `test-state-snapshot.mjs`.
+
 ## 0.2.1 — 2026-05-16
 
 ### Fixed — hung sessions stuck on "idle" forever

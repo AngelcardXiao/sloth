@@ -7,6 +7,8 @@ node_modules/
 .liedown-uploads/
 .liedown-work/
 .liedown-souls/
+STATE.md
+
 spike-pty.log
 tunnel.log
 tunnel.log.err
@@ -20,6 +22,9 @@ test.err.log
 Thumbs.db
 .vscode/
 .idea/
+
+# personal Claude Code permission grants — never publish
+.claude/settings.local.json
 
 # === Closed-IP carve-out — see BRAND.md ===
 # These are author's private brand/IP assets, not covered by AGPL. Canonical copy
