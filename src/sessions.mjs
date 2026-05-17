@@ -26,6 +26,8 @@ class Session {
     this.alive = true;
     this.exitCode = null;
     this.transcriptPath = null;   // resolved lazily on first read
+    this.autoWakeCount = 0;       // auto-wake nudges since this session last made progress
+    this.autoWakeAt = 0;          // ts of the last auto-wake nudge (see src/autowake.mjs)
     this.term = pty.spawn(CLAUDE_BIN, [], {
       name: 'xterm-256color', cols: 120, rows: 40, cwd: this.cwd, env: process.env,
     });

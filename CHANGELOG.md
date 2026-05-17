@@ -2,6 +2,31 @@
 
 All notable changes to Lie-Down Work Mode. Version = `package.json` `version`.
 
+## 0.2.5 — 2026-05-17
+
+### Added — auto-wake: the server recovers a stuck session on its own
+- v0.2.1–v0.2.4 made the server *detect* a stuck session well, but detection was the
+  whole story: a hung session got a red dot and nothing else. If the phone is
+  face-down — the normal case for lie-down work — a red dot reaches nobody. The
+  session just sits dead. ("迭代很多次依然卡死，没有任何提示。")
+- A `stuck` session is almost always a Claude Code inference request that stalled with
+  no client-side timeout. A person at the terminal would press Esc and re-prompt;
+  nobody is there. Now the server does it: on `stuck`, it sends `Esc` (cancels the
+  dead request) then `继续` (re-triggers inference) — `autoWake()` in `server.mjs`.
+- Capped recovery so an unrecoverable session escalates instead of looping forever:
+  `planAutoWake()` (`src/autowake.mjs`, pure/tested) allows `AUTOWAKE_MAX` (3) nudges
+  with a `AUTOWAKE_COOLDOWN_MS` (2 min) gap. A nudge "worked" once claude emits an
+  assistant turn dated after it — that resets the counter, so progress between
+  independent hangs always earns a fresh budget. Three nudges with no progress →
+  `escalated`.
+- The `.liedown-state` snapshot now tells the truth, not a black box: `⚠️ STUCK —
+  auto-woke N×` while recovering, `🆘 STUCK — auto-wake gave up` once escalated.
+- Regression test `test-autowake.mjs`; detail in
+  `docs/dev_log_2026-05-17_autowake.md`.
+- Known gap (next): when auto-wake *escalates*, the user still only learns of it by
+  looking at the UI — no lock-screen push yet. That is the remaining half of "没有任何
+  提示" and is tracked for v0.2.6.
+
 ## 0.2.4 — 2026-05-16
 
 ### Fixed — a session waiting on a question read as a grey "idle"

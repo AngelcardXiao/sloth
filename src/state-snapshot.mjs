@@ -38,8 +38,16 @@ function agoText(ts) {
 }
 function statusLine(summ) {
   switch (summ && summ.status) {
-    case 'stuck':
-      return `**⚠️ STUCK** — gone quiet ~${summ.stuckMinutes} min. Likely a hung inference; resume to recover the thread.`;
+    case 'stuck': {
+      const aw = summ.autoWake;
+      if (aw && aw.escalated) {
+        return `**🆘 STUCK — auto-wake gave up** — sent Esc + 继续 ${aw.max}× over ~${summ.stuckMinutes} min and claude never answered. Needs you: \`claude --resume\`.`;
+      }
+      if (aw && aw.count > 0) {
+        return `**⚠️ STUCK — auto-woke ${aw.count}×** — gone quiet ~${summ.stuckMinutes} min; the server sent Esc + 继续 to recover it. Watching for a reply.`;
+      }
+      return `**⚠️ STUCK** — gone quiet ~${summ.stuckMinutes} min. Likely a hung inference; auto-wake will nudge it.`;
+    }
     case 'waiting':
       return `**⏳ WAITING** — blocked on a prompt (permission or input).${summ.waitMessage ? ' ' + summ.waitMessage : ''}`;
     case 'exited':

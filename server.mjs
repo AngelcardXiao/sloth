@@ -13,6 +13,7 @@ import { findNewTranscript, readRecentTurns, listKnownProjects, transcriptTail }
 import { detectArtifacts, isPreviewable } from './src/artifacts.mjs';
 import { readWaitState, claudeIdFromTranscript } from './src/waiting.mjs';
 import { writeSessionState } from './src/state-snapshot.mjs';
+import { planAutoWake, AUTOWAKE_MAX } from './src/autowake.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 7878;
@@ -345,15 +346,44 @@ server.listen(PORT, '0.0.0.0', () => {
   else console.log(`On your phone (same Wi-Fi): http://<this-pc-LAN-ip>:${PORT}`);
 });
 
-// Server-side watchdog: snapshot every tracked session to <cwd>/STATE.md on a fixed
-// heartbeat. Because this loop lives in the server process, a claude session frozen
-// mid-inference — which never cleanly "stops" and so could never trigger a Stop /
-// SessionEnd hook — is still captured. One bad session must not stall the heartbeat.
+// Auto-wake a stuck session: Esc cancels the stalled inference request, then "继续"
+// re-triggers it. The 4s gap lets the TUI settle back to its prompt before the resend.
+// The counter/escalation decision is planAutoWake() in src/autowake.mjs — this only
+// performs the side effect the plan asked for.
+function autoWake(s) {
+  console.log(`[autowake] ${s.id} (${s.cwd}) — nudging stuck session (Esc + 继续)`);
+  s.sendKey('escape');
+  setTimeout(() => { try { s.send('继续'); } catch { /* session may have gone away */ } }, 4000);
+}
+
+// Server-side watchdog: every heartbeat, snapshot each session to its .liedown-state
+// file AND auto-recover any that have gone stuck. This loop lives in the server
+// process, so a claude frozen mid-inference — which never cleanly "stops" and so
+// could never trigger a Stop / SessionEnd hook — is still caught and nudged.
+// One bad session must not stall the heartbeat.
 setInterval(() => {
   for (const s of allSessions()) {
     try {
       const summ = sessSummary(s);                                         // resolves s.transcriptPath
       const turns = s.transcriptPath ? readRecentTurns(s.transcriptPath, 12) : [];
+
+      // Most recent assistant turn = the session's last real progress. A nudge only
+      // "worked" once claude produces output dated after it (not the echoed keystrokes).
+      let progressTs = 0;
+      for (const t of turns) {
+        if (t.role === 'assistant') { const p = Date.parse(t.ts) || 0; if (p > progressTs) progressTs = p; }
+      }
+      const plan = planAutoWake(
+        { count: s.autoWakeCount, at: s.autoWakeAt },
+        { status: summ.status, progressTs, now: Date.now() },
+      );
+      s.autoWakeCount = plan.count;
+      s.autoWakeAt = plan.at;
+      if (plan.nudge) autoWake(s);
+      if (summ.status === 'stuck') {
+        summ.autoWake = { count: plan.count, max: AUTOWAKE_MAX, escalated: plan.escalated };
+      }
+
       writeSessionState(s, summ, turns);
     } catch { /* skip this session this beat — try again next heartbeat */ }
   }
