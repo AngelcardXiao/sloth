@@ -85,7 +85,8 @@ const STUCK_MS = 8 * 60 * 1000;
 const STATE_SNAPSHOT_MS = 20 * 1000;
 
 // A session summary with its status refined past the raw PTY heuristic:
-//  - 'waiting' — blocked on a permission/input prompt (Notification hook; most reliable).
+//  - 'waiting' — blocked on you: a permission/input prompt (Notification hook), or an
+//                unanswered AskUserQuestion / ExitPlanMode read straight from the transcript.
 //  - 'stuck'   — claude owes a reply (transcript ends mid-cycle) but has gone fully silent
 //                for STUCK_MS: a hung inference, a crashed-but-alive process, or a prompt
 //                the PTY never picked up. carries `stuckMinutes` for the phone banner.
@@ -101,6 +102,16 @@ function sessSummary(s) {
     return summ;
   }
   const tail = s.transcriptPath ? transcriptTail(s.transcriptPath) : null;
+  // Parked on an AskUserQuestion / ExitPlanMode the user hasn't answered. Read straight from
+  // the transcript — no Notification hook involved (it never fired for these anyway). This
+  // both surfaces the real "waiting on you" *and* short-circuits the stuck check below: a
+  // session legitimately waiting on a question may sit silent indefinitely and must never
+  // decay into a false 'stuck' after STUCK_MS.
+  if (tail && tail.askMessage != null) {
+    summ.status = 'waiting';
+    if (tail.askMessage) summ.waitMessage = tail.askMessage;
+    return summ;
+  }
   if (tail && tail.incomplete) {
     // Transcript silence is the source of truth that claude owes a turn. The PTY byte
     // stream only earns a veto while a *tool* is mid-run (see transcriptTail's toolRunning):

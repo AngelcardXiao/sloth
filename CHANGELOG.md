@@ -2,6 +2,24 @@
 
 All notable changes to Lie-Down Work Mode. Version = `package.json` `version`.
 
+## 0.2.4 — 2026-05-16
+
+### Fixed — a session waiting on a question read as a grey "idle"
+- A session parked on an unanswered `AskUserQuestion` (or `ExitPlanMode`) showed the
+  plain grey `idle` dot — indistinguishable from a session genuinely doing nothing. On
+  the phone that is the whole signal lost: you cannot tell which tab wants you back.
+- The amber pulsing `waiting` dot already existed, but `sessSummary()` could only reach
+  it via the Notification hook — which is not installed here, and never fires for a
+  tool call anyway (`AskUserQuestion` is a tool, not a permission prompt).
+- `transcriptTail()` now reports `askMessage`: non-null when the transcript tail is an
+  unanswered user-blocking tool_use (`BLOCKING_TOOLS`). `sessSummary()` classifies such
+  a session as `waiting` straight from the transcript — no hook needed — and carries the
+  first question along as the banner message.
+- This check runs *before* the stuck check, so a session legitimately parked on a
+  question can sit silent indefinitely without decaying into a false `stuck` (red).
+- Regression test `test-waiting-detection.mjs`; detail in
+  `docs/dev_log_2026-05-16_askuserquestion_waiting.md`.
+
 ## 0.2.3 — 2026-05-16
 
 ### Changed — STATE.md is the *curated* project state; auto snapshots moved aside

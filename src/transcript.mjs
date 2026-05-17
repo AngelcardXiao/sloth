@@ -122,13 +122,39 @@ function briefInput(input) {
   return s.length > 80 ? s.slice(0, 79) + '…' : s;
 }
 
+// Tools whose semantics are "suspend the turn and wait for the human": until the user
+// answers, claude is *blocked* — not idle, not hung. A session parked on one of these is
+// the one "waiting on you" signal readable straight from the transcript, no Notification
+// hook needed. The hook never fired for AskUserQuestion anyway — it's a tool call, not a
+// permission prompt — which is exactly why such a session used to read as a grey 'idle'.
+const BLOCKING_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode']);
+
+// Given an assistant message's content, decide whether it is blocked on the user:
+//  - null  ⇒ no unanswered user-blocking tool_use here
+//  - ''    ⇒ blocked, but no question text to show
+//  - '...' ⇒ blocked; the first question, for the phone's "waiting" banner
+function blockedOnUser(content) {
+  if (!Array.isArray(content)) return null;
+  for (const c of content) {
+    if (!c || c.type !== 'tool_use' || !BLOCKING_TOOLS.has(c.name)) continue;
+    const qs = c.input && c.input.questions;          // AskUserQuestion: { questions:[{question,…}] }
+    if (Array.isArray(qs) && qs[0] && qs[0].question) return String(qs[0].question);
+    return '';
+  }
+  return null;
+}
+
 // Inspect the transcript tail to answer "is claude mid-cycle?" — used to tell a session
 // that genuinely hung (hung inference / crashed-but-alive process / a prompt the PTY never
-// took) apart from one that simply finished. Returns { ts, incomplete } or null.
+// took) apart from one that simply finished. Returns { ts, incomplete, toolRunning,
+// askMessage } or null.
 //  - incomplete=true  ⇒ the last conversational entry is NOT a finished assistant reply:
 //    claude got a user prompt or tool results and still owes the next assistant turn.
 //  - incomplete=false ⇒ the last entry is an assistant message with visible text — claude
 //    answered; the session is done, not stuck.
+//  - askMessage       ⇒ non-null when the tail is an unanswered user-blocking tool
+//    (AskUserQuestion / ExitPlanMode): the session is *waiting on you*, not idle and not
+//    hung — see BLOCKING_TOOLS. The string is the first question, for the phone banner.
 export function transcriptTail(file) {
   let lines;
   try { lines = readFileSync(file, 'utf8').split('\n'); } catch { return null; }
@@ -152,5 +178,7 @@ export function transcriptTail(file) {
   // tool_result), the PTY carries nothing but idle TUI repaint — not liveness. sessSummary()
   // uses this to decide whether the PTY byte stream may veto a stuck verdict.
   const toolRunning = incomplete && last.type === 'assistant';
-  return { ts, incomplete, toolRunning };
+  // Only an assistant tool_use tail can be blocked on the user, so compute it just there.
+  const askMessage = toolRunning ? blockedOnUser(last.message.content) : null;
+  return { ts, incomplete, toolRunning, askMessage };
 }
