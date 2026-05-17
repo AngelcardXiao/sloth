@@ -2,6 +2,41 @@
 
 All notable changes to Lie-Down Work Mode. Version = `package.json` `version`.
 
+## 0.3.0 — 2026-05-17
+
+### Added — remote permission approval: approve a tool call from the phone
+- The controller spawns `claude` as a plain interactive TUI inside a PTY. When `claude`
+  wants a tool it is not pre-authorised for (an `ssh` to prod, a write to
+  `.claude/settings.json`, …), the TUI draws a permission dialog. That dialog lives
+  **only in the PTY byte stream** — it is never written to the transcript `.jsonl`,
+  which is the only thing the phone was reading. So the prompt reached nobody: the
+  session just sat there, looking idle, waiting for an approval no one could give.
+  *(Note: there is no "auto" classifier in the loop — the earlier diagnosis that a
+  classifier was auto-denying high-risk actions was wrong. It is a plain interactive
+  TUI; the prompt was simply never relayed.)*
+- Each session now mirrors its PTY into a **headless terminal** (`@xterm/headless`) —
+  an authoritative copy of the live screen. `Session.permissionPrompt()` parses a
+  permission dialog off that screen (`src/permission.mjs`, pure/tested): the tool name,
+  the actual input/command, and the numbered options `claude` itself offered.
+- `sessSummary()` surfaces a parsed prompt as `summ.permission`; the phone renders it
+  as an **approve/deny card** in the waiting banner — big tap targets, the options
+  shown verbatim. Tapping one POSTs `…/permission`, which arrows the live menu to that
+  option and confirms. This check runs before the stuck check, so a session waiting on
+  a prompt never decays into a false `stuck`.
+- **Live-screen mirror** (the 🖥 key): a full-screen `xterm.js` view of the raw TUI,
+  polled from the new `GET …/pty` endpoint. The card handles the common case; this is
+  the fallback — see the real screen, drive it with the ▲▼⏎⎋ keys, for any prompt the
+  parser does not recognise.
+- Channel-disconnect is safe by construction: with no approval, the dialog simply
+  waits — nothing executes, nothing hangs, the server does not crash. Auto-wake never
+  fires on a permission prompt (its status is `waiting`, not `stuck`).
+- New deps: `@xterm/headless` + `@xterm/addon-serialize` (server), `@xterm/xterm`
+  vendored into `public/vendor/` (client). Regression test `test-permission.mjs`
+  (24 checks); detail in `docs/dev_log_2026-05-17_remote_approval.md`.
+- Known boundary: the parser targets tool-permission prompts ("Do you want to…").
+  Other menus — the first-run folder-trust dialog, plan-mode menus — are answered via
+  the 🖥 live-screen mirror.
+
 ## 0.2.5 — 2026-05-17
 
 ### Added — auto-wake: the server recovers a stuck session on its own

@@ -1,6 +1,6 @@
 {
   "name": "sloth-mode",
-  "version": "0.2.5",
+  "version": "0.3.0",
   "private": true,
   "description": "Sloth Mode — Phone as Claude Code frontend. Lazy body, builder mind. Review and steer N `claude` sessions lying down while AI agents auto-complete the work.",
   "type": "module",
@@ -11,6 +11,11 @@
   },
   "license": "AGPL-3.0-or-later",
   "dependencies": {
+    "@xterm/addon-serialize": "^0.14.0",
+    "@xterm/headless": "^6.0.0",
     "node-pty": "^1.1.0"
+  },
+  "devDependencies": {
+    "@xterm/xterm": "^6.0.0"
   }
 }

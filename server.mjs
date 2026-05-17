@@ -32,6 +32,7 @@ const LAN_IP = getLanIPv4();
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif',
   '.svg': 'image/svg+xml', '.webp': 'image/webp', '.pdf': 'application/pdf',
   '.mp4': 'video/mp4', '.webm': 'video/webm', '.mov': 'video/quicktime', '.m4v': 'video/x-m4v',
@@ -96,6 +97,17 @@ function sessSummary(s) {
   if (!s.transcriptPath) s.transcriptPath = findNewTranscript(s.cwd, s.startedAt);
   const summ = s.summary();
   if (summ.status === 'exited') return summ;
+  // A permission dialog parsed straight off the live TUI screen — the strongest, richest
+  // "blocked on you" signal. It is checked first (ahead of the hook / transcript), and it
+  // short-circuits the stuck check below: a session sitting on a permission prompt may be
+  // silent indefinitely and must never decay into a false 'stuck'. The phone renders
+  // summ.permission as an approve/deny card; answering goes through POST …/permission.
+  const perm = s.permissionPrompt();
+  if (perm) {
+    summ.status = 'waiting';
+    summ.permission = perm;
+    return summ;
+  }
   const w = readWaitState(claudeIdFromTranscript(s.transcriptPath));
   if (w && w.state === 'waiting') {
     summ.status = 'waiting';
@@ -175,7 +187,11 @@ function safeUploadName(rawName, mime) {
   return Date.now().toString(36) + '-' + stem + ext;
 }
 
-const SESSION_ROUTE = /^\/api\/sessions\/([a-z0-9]+)(?:\/(input|key|kill|upload|start))?$/i;
+const SESSION_ROUTE = /^\/api\/sessions\/([a-z0-9]+)(?:\/(input|key|kill|upload|start|pty|permission))?$/i;
+
+// Vendored static assets (xterm.js + css for the live-screen mirror). Read-only, served
+// only from public/vendor/ — the path is sanitized so it can't escape that directory.
+const VENDOR_DIR = join(__dirname, 'public', 'vendor');
 
 const server = createServer(async (req, res) => {
   try {
@@ -186,6 +202,18 @@ const server = createServer(async (req, res) => {
       // no-store: iOS home-screen PWAs cache HTML hard; we want every launch to pull fresh.
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
       return res.end(readFileSync(INDEX_HTML));
+    }
+    // Vendored xterm.js / xterm.css for the live-screen mirror. basename() strips any
+    // path components, so a request can only ever name a file directly inside vendor/.
+    if (req.method === 'GET' && pathname.startsWith('/vendor/')) {
+      const abs = join(VENDOR_DIR, basename(pathname));
+      let st; try { st = statSync(abs); } catch { return sendJson(res, 404, { error: 'not found' }); }
+      if (!st.isFile()) return sendJson(res, 404, { error: 'not found' });
+      res.writeHead(200, {
+        'content-type': MIME[extname(abs).toLowerCase()] || 'application/octet-stream',
+        'content-length': st.size, 'cache-control': 'max-age=86400',
+      });
+      return createReadStream(abs).pipe(res);
     }
     // Who is on this phone? GET reports the current user (from the cookie) + the existing
     // soul homes for the quick-pick. POST claims a name: ensures that user's soul home
@@ -327,6 +355,20 @@ const server = createServer(async (req, res) => {
         const body = await readBody(req);
         s.sendKey(String(body.key || ''));
         return sendJson(res, 200, { ok: true });
+      }
+      // Live-screen mirror: the current TUI viewport as an ANSI string the phone writes
+      // straight into its own xterm.js. `rev` lets the phone skip a repaint when nothing
+      // changed since its last poll.
+      if (req.method === 'GET' && action === 'pty') {
+        return sendJson(res, 200, { rev: s.screenRev, screen: s.screenSerialized() });
+      }
+      // Answer a permission prompt: { option: <number> } → arrow the live menu to that
+      // option and confirm. 400 (not silent) when there is no prompt or no such option,
+      // so the phone can tell the operator the dialog moved on under them.
+      if (req.method === 'POST' && action === 'permission') {
+        const body = await readBody(req);
+        const r = s.answerPermission(body.option);
+        return sendJson(res, r.ok ? 200 : 409, r.ok ? { ok: true } : { error: r.error });
       }
       if ((req.method === 'POST' && action === 'kill') || req.method === 'DELETE') {
         dropSession(s.id);
