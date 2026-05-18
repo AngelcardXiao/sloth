@@ -81,23 +81,39 @@ console.log('6. A single-option "menu" is not a real prompt -> null:');
   ]) === null);
 }
 
-console.log('7. A wrapped option label is stitched back together (option 3 not lost):');
+console.log('7. A Write/Edit dialog (── / ╌╌ rules, no ╭╮ box, footer line) parses cleanly:');
 {
-  const wrapped = [
-    '╭──────────────────────────────────────╮',
-    '│ Bash command                         │',
-    '│ npm test                             │',
-    '│ Do you want to proceed?               │',
-    '│ ❯ 1. Yes                              │',
-    "│   2. Yes, and don't ask again for     │",
-    '│      Bash commands in this project    │',
-    '│   3. No                               │',
-    '╰──────────────────────────────────────╯',
+  // Shape confirmed by the v0.3.0 end-to-end run: this dialog is NOT a ╭╮ box, and it
+  // is followed by a "Esc to cancel · Tab to amend" footer. The body must be the dialog
+  // content only — not the welcome screen above it — and option 3 must be "No", not
+  // "No  Esc to cancel · Tab to amend".
+  const writePrompt = [
+    '╭─── Claude Code ───╮',
+    '│ Welcome back XIN  │',
+    '╰───────────────────╯',
+    '',
+    '> Create a new file named foo.txt',
+    '',
+    '● Write(foo.txt)',
+    '',
+    '──────────────────────────────── Create file        foo.txt',
+    '╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌',
+    ' 1 hello world',
+    '╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌',
+    'Do you want to create foo.txt?',
+    '❯ 1. Yes',
+    '  2. Yes, allow all edits during this session (shift+tab)',
+    '  3. No',
+    '',
+    'Esc to cancel · Tab to amend',
   ];
-  const p = parsePermissionScreen(wrapped);
-  check('still 3 options after a wrap', p.options.length === 3);
-  check('wrapped label is joined', /don't ask again.*this project/.test(p.options[1].label));
-  check('option 3 survived the wrap', p.options[2].label === 'No');
+  const p = parsePermissionScreen(writePrompt);
+  check('detected the rule-style dialog', !!p);
+  check('3 options', p.options.length === 3);
+  check('option 3 is "No" — footer line NOT swallowed', p.options[2].label === 'No');
+  check('option 2 label intact', /allow all edits/.test(p.options[1].label));
+  check('body has the dialog content', p.body.some(l => /Create file/.test(l)) && p.body.some(l => /hello world/.test(l)));
+  check('body did NOT swallow the welcome screen', !p.body.some(l => /Welcome back/.test(l)));
 }
 
 console.log('8. A protected-path edit prompt parses (acceptance 7.6):');

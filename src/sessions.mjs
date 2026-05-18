@@ -19,6 +19,15 @@ const { SerializeAddon } = serializePkg;
 const CLAUDE_BIN = process.env.CLAUDE_BIN
   || 'H:\\Apps\\node-v22.22.1-win-x64\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe';
 
+// Spawn claude in `default` permission mode: it draws a TUI dialog for every tool it is
+// not pre-authorised for, and that dialog is exactly what the headless mirror parses into
+// the phone's approve/deny card. This is load-bearing for remote approval — without it
+// claude starts in `auto` mode (a built-in classifier silently decides each tool call;
+// a denied high-risk action just fails, reaching nobody, with no way to override from the
+// phone). Override via LIEDOWN_PERMISSION_MODE only if you know what you're trading away.
+const PERMISSION_MODE = process.env.LIEDOWN_PERMISSION_MODE || 'default';
+const CLAUDE_ARGS = ['--permission-mode', PERMISSION_MODE];
+
 // Control keys the phone can send (for navigating menus, interrupting, etc.).
 const KEYS = {
   enter: '\r', 'ctrl-c': '\x03', escape: '\x1b', tab: '\t', 'shift-tab': '\x1b[Z',
@@ -44,7 +53,7 @@ class Session {
     this.autoWakeCount = 0;       // auto-wake nudges since this session last made progress
     this.autoWakeAt = 0;          // ts of the last auto-wake nudge (see src/autowake.mjs)
     this.screenRev = 0;           // bumps on every PTY byte — lets the phone poll the mirror cheaply
-    this.term = pty.spawn(CLAUDE_BIN, [], {
+    this.term = pty.spawn(CLAUDE_BIN, CLAUDE_ARGS, {
       name: 'xterm-256color', cols: COLS, rows: ROWS, cwd: this.cwd, env: process.env,
     });
     // Headless mirror of the live TUI. Consumes every PTY byte and maintains the
