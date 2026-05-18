@@ -2,6 +2,14 @@
 
 All notable changes to Lie-Down Work Mode. Version = `package.json` `version`.
 
+## 0.4.1 — 2026-05-17
+
+### Changed — 键栏精简到 7 个按钮、不再横向滚
+- 键栏按老板给的排版重排为：刷新 · 关闭 · 图片 · 屏幕 · 审批档(手动/半自动/全自动) · 中英 · 样式。
+- 删掉 ⏎ Enter / ⎋ Esc / ⌃C 中断 / ▲ / ▼ 五个裸键 —— TUI 导航在 🖥 实时屏幕浮层里
+  仍有 ▲▼⏎⎋，主键栏不再需要它们。
+- `#keys` 从 `overflow-x:auto`（横向滚）改 `flex-wrap:wrap`，7 个键一屏看全、不用滑。
+
 ## 0.4.0 — 2026-05-17
 
 ### Added — approval-mode switch: 手动 / 半自动 / 全自动 from the phone
