@@ -187,7 +187,7 @@ function safeUploadName(rawName, mime) {
   return Date.now().toString(36) + '-' + stem + ext;
 }
 
-const SESSION_ROUTE = /^\/api\/sessions\/([a-z0-9]+)(?:\/(input|key|kill|upload|start|pty|permission))?$/i;
+const SESSION_ROUTE = /^\/api\/sessions\/([a-z0-9]+)(?:\/(input|key|kill|upload|start|pty|permission|mode))?$/i;
 
 // Vendored static assets (xterm.js + css for the live-screen mirror). Read-only, served
 // only from public/vendor/ — the path is sanitized so it can't escape that directory.
@@ -369,6 +369,14 @@ const server = createServer(async (req, res) => {
         const body = await readBody(req);
         const r = s.answerPermission(body.option);
         return sendJson(res, r.ok ? 200 : 409, r.ok ? { ok: true } : { error: r.error });
+      }
+      // Switch this session's approval mode (手动/半自动/全自动) live: { mode: <name> }.
+      // setMode respawns `claude --resume` under the new --permission-mode — the
+      // conversation continues. 409 when the mode is unknown or the session has exited.
+      if (req.method === 'POST' && action === 'mode') {
+        const body = await readBody(req);
+        const r = s.setMode(String(body.mode || ''));
+        return sendJson(res, r.ok ? 200 : 409, r.ok ? { ok: true, mode: r.mode } : { error: r.error });
       }
       if ((req.method === 'POST' && action === 'kill') || req.method === 'DELETE') {
         dropSession(s.id);

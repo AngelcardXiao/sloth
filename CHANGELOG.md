@@ -2,6 +2,35 @@
 
 All notable changes to Lie-Down Work Mode. Version = `package.json` `version`.
 
+## 0.4.0 — 2026-05-17
+
+### Added — approval-mode switch: 手动 / 半自动 / 全自动 from the phone
+- v0.3.0 forced every session into `default` mode — every tool call became an approval
+  card. Right for "review each step lying down", wrong when you trust a long task and
+  just want it to run. The phone now picks the tier per session, and can change it live.
+- The ⇧⇥ Mode key (which blind-cycled the TUI modes — you could not see which one you
+  landed on) is replaced by a **three-state switch** in the keys bar showing the current
+  session's mode. Tapping it cycles 手动 → 半自动 → 全自动. Each is a real Claude Code
+  `--permission-mode`:
+  - **🔒 手动 (`default`)** — every non-preauthorised tool draws a card. The v0.3.0
+    remote-approval safety net, full strength.
+  - **⚙️ 半自动 (`acceptEdits`)** — file edits auto-accepted; Bash and other tools still
+    draw a card, so risky actions still surface.
+  - **🚀 全自动 (`bypassPermissions`)** — nothing prompts; claude runs unattended. This
+    deliberately turns the approval net OFF — the key is tinted amber as a standing signal.
+- The switch is **live**. `--permission-mode` is a spawn-time flag, so a switch respawns
+  `claude --resume <session id>` under the new mode: the conversation continues (transcript
+  reused, context intact); only the live screen blinks for the moment claude takes to
+  reload. To make `--resume` deterministic, every session now spawns with a self-assigned
+  `--session-id` (a UUID we own) instead of letting claude pick one — no dependency on
+  discovering the transcript file first.
+- New `Session.setMode()` + `Session._spawn()` (a respawn-safe refactor: onData/onExit are
+  guarded by `this.term !== term`, so a superseded PTY's trailing bytes / expected exit
+  never corrupt the live session state). New `POST /api/sessions/:id/mode`; `summary()`
+  carries `mode`. Regression test `test-mode.mjs` (11 checks) — a live end-to-end against
+  real claude: spawn → switch tier → resume → claude still answers, across all three tiers.
+  Detail in `docs/dev_log_2026-05-17_mode_switch.md`.
+
 ## 0.3.0 — 2026-05-17
 
 ### Added — remote permission approval: approve a tool call from the phone

@@ -19,14 +19,21 @@ const { SerializeAddon } = serializePkg;
 const CLAUDE_BIN = process.env.CLAUDE_BIN
   || 'H:\\Apps\\node-v22.22.1-win-x64\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe';
 
-// Spawn claude in `default` permission mode: it draws a TUI dialog for every tool it is
-// not pre-authorised for, and that dialog is exactly what the headless mirror parses into
-// the phone's approve/deny card. This is load-bearing for remote approval — without it
-// claude starts in `auto` mode (a built-in classifier silently decides each tool call;
-// a denied high-risk action just fails, reaching nobody, with no way to override from the
-// phone). Override via LIEDOWN_PERMISSION_MODE only if you know what you're trading away.
+// A new session boots in `default` permission mode: claude draws a TUI dialog for every
+// tool it is not pre-authorised for, and that dialog is what the headless mirror parses
+// into the phone's approve/deny card. This is load-bearing for remote approval — without
+// it claude would start in the user's configured `auto` mode (a built-in classifier
+// silently decides each tool call; a denied high-risk action just fails, reaching
+// nobody). LIEDOWN_PERMISSION_MODE overrides the *initial* mode; the phone can then
+// switch a live session between the three tiers below — see Session.setMode().
 const PERMISSION_MODE = process.env.LIEDOWN_PERMISSION_MODE || 'default';
-const CLAUDE_ARGS = ['--permission-mode', PERMISSION_MODE];
+
+// The three approval tiers the phone's mode switch cycles. Each is a real Claude Code
+// --permission-mode value:
+//   'default'           手动   — every non-preauthorised tool draws a dialog → a phone card.
+//   'acceptEdits'       半自动 — file edits auto-accepted; Bash / other tools still prompt.
+//   'bypassPermissions' 全自动 — nothing prompts; claude runs unattended (approval net off).
+export const MODES = ['default', 'acceptEdits', 'bypassPermissions'];
 
 // Control keys the phone can send (for navigating menus, interrupting, etc.).
 const KEYS = {
@@ -47,26 +54,70 @@ class Session {
     this.cwd = resolve(cwd);          // normalize: collapses '\\', forward slashes, relative bits
     this.startedAt = Date.now();
     this.lastOutputAt = Date.now();
-    this.alive = true;
     this.exitCode = null;
     this.transcriptPath = null;   // resolved lazily on first read
     this.autoWakeCount = 0;       // auto-wake nudges since this session last made progress
     this.autoWakeAt = 0;          // ts of the last auto-wake nudge (see src/autowake.mjs)
     this.screenRev = 0;           // bumps on every PTY byte — lets the phone poll the mirror cheaply
-    this.term = pty.spawn(CLAUDE_BIN, CLAUDE_ARGS, {
+    // A claude session id we pick ourselves (--session-id), so a later mode switch can
+    // reliably `claude --resume <this id>` the *same* conversation. Deterministic — no
+    // dependency on discovering the transcript file first.
+    this.claudeSessionId = randomUUID();
+    this.mode = MODES.includes(PERMISSION_MODE) ? PERMISSION_MODE : 'default';
+    this.alive = false;
+    this.term = null; this._screen = null; this._serialize = null;
+    // First spawn: a fresh conversation under our chosen id.
+    this._spawn(['--session-id', this.claudeSessionId]);
+  }
+
+  // Spawn `claude`, wiring a fresh PTY + headless mirror onto this session. `extraArgs`
+  // is ['--session-id', id] for the first spawn and ['--resume', id] for a mode-switch
+  // respawn; the current --permission-mode is always appended last. onData/onExit are
+  // guarded by `this.term !== term`: a mode switch installs a new PTY, and the superseded
+  // one's trailing bytes / expected exit must not touch the live session state.
+  _spawn(extraArgs) {
+    const args = [...extraArgs, '--permission-mode', this.mode];
+    const term = pty.spawn(CLAUDE_BIN, args, {
       name: 'xterm-256color', cols: COLS, rows: ROWS, cwd: this.cwd, env: process.env,
     });
     // Headless mirror of the live TUI. Consumes every PTY byte and maintains the
     // authoritative screen state — the source for permissionPrompt() and the phone mirror.
-    this._screen = new Terminal({ cols: COLS, rows: ROWS, scrollback: 200, allowProposedApi: true });
-    this._serialize = new SerializeAddon();
-    this._screen.loadAddon(this._serialize);
-    this.term.onData((d) => {
+    const screen = new Terminal({ cols: COLS, rows: ROWS, scrollback: 200, allowProposedApi: true });
+    const serialize = new SerializeAddon();
+    screen.loadAddon(serialize);
+    this.term = term;
+    this._screen = screen;
+    this._serialize = serialize;
+    this.alive = true;
+    this.exitCode = null;
+    this.lastOutputAt = Date.now();
+    term.onData((d) => {
+      if (this.term !== term) return;          // superseded by a mode-switch respawn
       this.lastOutputAt = Date.now();
       this.screenRev++;
-      try { this._screen.write(d); } catch { /* a malformed chunk must not kill the session */ }
+      try { screen.write(d); } catch { /* a malformed chunk must not kill the session */ }
     });
-    this.term.onExit(({ exitCode }) => { this.alive = false; this.exitCode = exitCode; });
+    term.onExit(({ exitCode }) => {
+      if (this.term !== term) return;          // a superseded PTY's exit is expected — ignore
+      this.alive = false;
+      this.exitCode = exitCode;
+    });
+  }
+
+  // Switch this session's approval mode (手动/半自动/全自动) live. --permission-mode is a
+  // spawn-time flag, so the switch respawns `claude --resume <our session id>`: the
+  // conversation continues (transcript reused, context intact) and only the PTY blinks
+  // for the moment claude takes to reload. No-op when the mode is unchanged.
+  setMode(mode) {
+    if (!MODES.includes(mode)) return { ok: false, error: 'unknown permission mode: ' + mode };
+    if (!this.alive) return { ok: false, error: 'session has exited' };
+    if (mode === this.mode) return { ok: true, mode };
+    const oldTerm = this.term, oldScreen = this._screen;
+    this.mode = mode;
+    this._spawn(['--resume', this.claudeSessionId]);   // installs the new term/screen
+    try { oldTerm.kill(); } catch {}                   // old onExit is guarded → no false 'exited'
+    try { oldScreen.dispose(); } catch {}
+    return { ok: true, mode };
   }
 
   // Send a prompt and submit it. Newlines collapse to spaces (the TUI treats Enter
@@ -133,7 +184,7 @@ class Session {
   }
 
   summary() {
-    return { id: this.id, owner: this.owner, cwd: this.cwd, status: this.status(), pid: this.term.pid, startedAt: this.startedAt };
+    return { id: this.id, owner: this.owner, cwd: this.cwd, status: this.status(), mode: this.mode, pid: this.term ? this.term.pid : null, startedAt: this.startedAt };
   }
 }
 

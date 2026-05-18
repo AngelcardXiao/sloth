@@ -222,6 +222,12 @@
   [data-theme="glass"] #artbar button { background:rgba(118,118,128,.18); border:none; color:#0a84ff; }
   [data-theme="glass"] #artbar button.clr { color:rgba(235,235,245,.6); }
   [data-theme="glass"] #thememenu { background:rgba(30,30,32,.72); -webkit-backdrop-filter:saturate(180%) blur(24px); backdrop-filter:saturate(180%) blur(24px); border-color:rgba(255,255,255,.1); }
+
+  /* The approval-mode key in 全自动 (bypassPermissions) is tinted amber — a standing
+     signal that the per-action approval safety net is currently OFF. Placed after the
+     theme blocks, and the [data-theme] selector out-specifies them, so it wins everywhere. */
+  #keys button[data-act="mode"].mode-full,
+  [data-theme] #keys button[data-act="mode"].mode-full { color:var(--warn); border-color:#5a4a1f; }
 </style>
 </head>
 <body>
@@ -242,7 +248,7 @@
     <button data-key="ctrl-c" data-i18n="key.break"></button>
     <button data-key="up">▲</button>
     <button data-key="down">▼</button>
-    <button data-key="shift-tab" data-i18n="key.mode"></button>
+    <button data-act="mode" data-i18n-title="tip.mode"></button>
   </div>
   <div id="bar">
     <textarea id="msg" data-i18n-ph="msg.ph"></textarea>
@@ -292,7 +298,7 @@ const artbarEl = $('#artbar'), waitEl = $('#wait');
 const I18N = {
   en: {
     'key.reload': '⟳ Reload',  'key.close': '✕ Close',  'key.photo': '📷 Photo',
-    'key.theme': '🎨 Theme',   'key.lang': '🌐 中文',   'key.break': '⌃C Break',  'key.mode': '⇧⇥ Mode',
+    'key.theme': '🎨 Theme',   'key.lang': '🌐 中文',   'key.break': '⌃C Break',
     'tip.reload': 'Reload this page',         'tip.close': 'Close the current session',
     'tip.photo': 'Send a photo to claude',    'tip.theme': 'Change the look',
     'tip.lang': 'Switch language',            'tip.viewerExt': 'Open in the system browser',
@@ -301,6 +307,11 @@ const I18N = {
     'send': 'Send',
     'key.screen': '🖥 Screen', 'tip.screen': "See claude's live terminal screen",
     'screen.title': 'Live screen',
+    'mode.manual': '🔒 Manual', 'mode.semi': '⚙️ Semi', 'mode.full': '🚀 Auto',
+    'tip.mode': 'Approval mode — Manual: every action asks · Semi: file edits auto-pass, commands still ask · Auto: nothing asks. Tap to cycle.',
+    'toast.modeSwitching': 'Switching to {0} — reloading the session…',
+    'toast.modeSwitched': 'Mode: {0}',
+    'toast.modeFail': "Couldn't switch mode: {0}",
     'perm.title': 'claude needs your OK to use a tool',
     'toast.permSent': 'Sent — claude is moving again', 'toast.permFail': "Couldn't answer: {0}",
     'theme.default': 'Default · Slate', 'theme.mono': 'Minimal · Ink',
@@ -355,7 +366,7 @@ const I18N = {
   },
   zh: {
     'key.reload': '⟳ 刷新',   'key.close': '✕ 关闭',   'key.photo': '📷 图片',
-    'key.theme': '🎨 样式',   'key.lang': '🌐 EN',     'key.break': '⌃C 中断',   'key.mode': '⇧⇥ 切模式',
+    'key.theme': '🎨 样式',   'key.lang': '🌐 EN',     'key.break': '⌃C 中断',
     'tip.reload': '重新载入这个页面',          'tip.close': '关闭当前 session',
     'tip.photo': '上传图片给 claude',           'tip.theme': '换个外观样式',
     'tip.lang': '切换语言',                     'tip.viewerExt': '在系统浏览器打开',
@@ -364,6 +375,11 @@ const I18N = {
     'send': '发送',
     'key.screen': '🖥 屏幕', 'tip.screen': '看 claude 的实时终端屏幕',
     'screen.title': '实时屏幕',
+    'mode.manual': '🔒 手动', 'mode.semi': '⚙️ 半自动', 'mode.full': '🚀 全自动',
+    'tip.mode': '审批模式 — 手动：每个动作都问 · 半自动：改文件自动放行、跑命令仍问 · 全自动：全程不打扰。点一下切换。',
+    'toast.modeSwitching': '切到 {0} — 正在重载 session…',
+    'toast.modeSwitched': '模式：{0}',
+    'toast.modeFail': '切换失败: {0}',
     'perm.title': 'claude 要用一个工具，等你点头',
     'toast.permSent': '已发送 — claude 继续了', 'toast.permFail': '回应失败: {0}',
     'theme.default': '标准 · 蓝灰', 'theme.mono': '极简 · 墨',
@@ -439,6 +455,7 @@ function setLang(l) {
   lang = (l === 'zh') ? 'zh' : 'en';
   try { localStorage.setItem('liedown.lang', lang); } catch {}
   applyLang();
+  renderMode(curMode);
   tabsSig = ''; logSig = ''; artSig = ''; waitSig = ''; noteShown = false;
   toast(t('toast.lang'));
   renderTabs(); refresh();
@@ -949,11 +966,11 @@ async function refresh() {
   if (!current && sessions.length) current = sessions[0].id;
   renderTabs();
   if (!current) {
-    renderArtifacts([]); renderWait(null);
+    renderArtifacts([]); renderWait(null); renderMode('default');
     if (!noteShown || logSig !== 'note') showNewSession('<b>' + t('newSession.none') + '</b>');
     return;
   }
-  try { const data = await api('/api/sessions/' + current); renderLog(data.turns || []); renderArtifacts(data.artifacts || []); renderWait(data); }
+  try { const data = await api('/api/sessions/' + current); renderLog(data.turns || []); renderArtifacts(data.artifacts || []); renderWait(data); renderMode(data.mode); }
   catch (e) { /* transient, retry next tick */ }
 }
 
@@ -1010,6 +1027,35 @@ async function killCurrent() {
   } catch (e) { toast(t('toast.closeFail', e.message)); }
 }
 
+// ---- approval-mode switch (手动 / 半自动 / 全自动). The keys-bar button shows the CURRENT
+// session's mode; tapping it cycles to the next and POSTs …/mode, which respawns
+// `claude --resume` under the new --permission-mode (the conversation continues — only
+// the live screen blinks while claude reloads). ----
+const MODE_ORDER = ['default', 'acceptEdits', 'bypassPermissions'];
+const MODE_KEY = { default:'mode.manual', acceptEdits:'mode.semi', bypassPermissions:'mode.full' };
+let curMode = 'default';
+function renderMode(mode) {
+  curMode = MODE_ORDER.includes(mode) ? mode : 'default';
+  const b = $('#keys button[data-act="mode"]');
+  if (!b) return;
+  b.textContent = t(MODE_KEY[curMode]);
+  b.classList.toggle('mode-full', curMode === 'bypassPermissions');
+}
+async function cycleMode() {
+  if (!current) { toast(t('toast.needSessionShort')); return; }
+  const next = MODE_ORDER[(MODE_ORDER.indexOf(curMode) + 1) % MODE_ORDER.length];
+  const b = $('#keys button[data-act="mode"]');
+  if (b) b.disabled = true;
+  toast(t('toast.modeSwitching', t(MODE_KEY[next])));
+  try {
+    const r = await api('/api/sessions/' + current + '/mode', { method:'POST', headers:{'content-type':'application/json'}, body: JSON.stringify({ mode: next }) });
+    renderMode(r.mode || next);
+    toast(t('toast.modeSwitched', t(MODE_KEY[curMode])));
+    logSig = ''; stickBottom = true; setTimeout(refresh, 800);
+  } catch (e) { toast(t('toast.modeFail', e.message)); }
+  finally { if (b) b.disabled = false; }
+}
+
 sendEl.addEventListener('click', sendMsg);
 $('#keys').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
@@ -1019,6 +1065,7 @@ $('#keys').addEventListener('click', (e) => {
   if (b.dataset.act === 'theme') { themeMenuEl.hidden = !themeMenuEl.hidden; return; }
   if (b.dataset.act === 'lang') return setLang(lang === 'en' ? 'zh' : 'en');
   if (b.dataset.act === 'screen') return openScreen();
+  if (b.dataset.act === 'mode') return cycleMode();
   if (b.dataset.key) sendKey(b.dataset.key);
 });
 msgEl.addEventListener('input', sizeMsg);
@@ -1034,6 +1081,7 @@ msgEl.addEventListener('keydown', (e) => {
 logEl.addEventListener('scroll', () => { stickBottom = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 140; });
 
 applyLang();
+renderMode(curMode);
 boot();
 document.addEventListener('visibilitychange', () => {
   clearInterval(timer);
