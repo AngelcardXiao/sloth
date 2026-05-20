@@ -20,6 +20,14 @@
   body { height:100dvh; display:flex; flex-direction:column; overflow:hidden; }
   header { flex:0 0 auto; padding:calc(8px + env(safe-area-inset-top)) 10px 8px; background:var(--panel); border-bottom:1px solid var(--line); }
   #tabs { display:flex; gap:8px; overflow-x:auto; -webkit-overflow-scrolling:touch; }
+  /* Connection-health strip — full-width sliver pinned to the very top of the page.
+     Hidden (transparent + click-through) when the connection is healthy, so it doesn't
+     compete with the tab row's own status dots. Amber after 1–2 failed polls (silently
+     retrying), red + pulse after ≥3 (sustained drop). Tap when visible = toast last-ok. */
+  #connbar { position:fixed; top:0; left:0; right:0; height:3px; background:transparent; z-index:50; transition:background .25s; pointer-events:none; }
+  #connbar.warn { background:var(--warn); pointer-events:auto; }
+  #connbar.bad  { background:#ef5a5a; pointer-events:auto; animation:connpulse 1.4s ease-in-out infinite; }
+  @keyframes connpulse { 0%,100%{ opacity:1 } 50%{ opacity:.45 } }
   .tab { flex:0 0 auto; padding:8px 14px; border-radius:999px; background:var(--bg); border:1px solid var(--line); color:var(--dim); font-size:16px; white-space:nowrap; }
   .tab.on { color:var(--fg); border-color:var(--acc); }
   .tab .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; vertical-align:middle; background:var(--dim); }
@@ -231,6 +239,7 @@
 </style>
 </head>
 <body>
+<div id="connbar" role="status" aria-label="connection status"></div>
 <header><div id="tabs"></div></header>
 <main id="log"></main>
 <div id="wait" hidden></div>
@@ -285,7 +294,24 @@
 <script>
 const $ = (s) => document.querySelector(s);
 const tabsEl = $('#tabs'), logEl = $('#log'), msgEl = $('#msg'), sendEl = $('#send'), toastEl = $('#toast');
-const artbarEl = $('#artbar'), waitEl = $('#wait');
+const artbarEl = $('#artbar'), waitEl = $('#wait'), connEl = $('#connbar');
+
+// ---- connection health: the phone polls every 2s. After a Wi-Fi sleep / browser-tab
+// suspend / brief tunnel hiccup, one or two polls failing is normal — flipping straight
+// to a full-page "no server" banner is hostile. We instead surface a tiny dot:
+//   green  = last poll OK
+//   amber  = 1–2 consecutive failures (transient — silently retrying)
+//   red    = ≥3 consecutive failures (sustained — only NOW we show the err.noServer note)
+// connOkAt = ms timestamp of the last successful poll; tapping the dot toasts the delta.
+let connFails = 0, connOkAt = Date.now();
+const CONN_BAD_AFTER = 3;
+function setConn(state) { connEl.classList.remove('warn','bad'); if (state === 'warn') connEl.classList.add('warn'); else if (state === 'bad') connEl.classList.add('bad'); }
+function noteConnOk() { connFails = 0; connOkAt = Date.now(); setConn('ok'); }
+function noteConnFail() {
+  connFails++;
+  setConn(connFails >= CONN_BAD_AFTER ? 'bad' : 'warn');
+  return connFails >= CONN_BAD_AFTER;       // caller decides whether to surface the full-page note
+}
 
 // ---- i18n: English-primary, Chinese optional. Every user-facing string lives here under a
 // key; static markup carries data-i18n / data-i18n-title / data-i18n-ph attributes and JS
@@ -335,6 +361,10 @@ const I18N = {
     'stuck.body': "No new message for {0} min, and the terminal has been silent too — it may be deep in a long task, or it may have hung.",
     'stuck.tail': 'tap ⏎ / ⌃C below to nudge it, or just send your message again',
     'err.noServer': "<b>Can't reach the server</b><br>Is <code>npm start</code> still running on the computer?<br>This page recovers on its own once it is back.",
+    'conn.ok': 'Live · last reply {0}s ago',
+    'conn.warn': 'Retrying… last reply {0}s ago',
+    'conn.bad': 'Disconnected · {0}s since last reply',
+    'conn.offline': "Phone says it's offline",
     'toast.sessionStarted': 'Session is up — waiting for it to speak…',
     'toast.sessionFail': 'Failed to start session: {0}',
     'toast.sayWhat': 'Say what you need first',
@@ -403,6 +433,10 @@ const I18N = {
     'stuck.body': '{0} 分钟没有新消息了，终端也一直没输出 — 可能在闷头跑长任务，也可能真卡了。',
     'stuck.tail': '下面按 ⏎ / ⌃C 推它一下，或者把消息再发一次',
     'err.noServer': '<b>连不上服务</b><br>电脑上那个 <code>npm start</code> 是不是停了？<br>重启后这页会自己恢复。',
+    'conn.ok': '在线 · {0} 秒前刚连通',
+    'conn.warn': '重试中… {0} 秒前最后连通',
+    'conn.bad': '断开 · 距上次连通 {0} 秒',
+    'conn.offline': '手机自己说没网',
     'toast.sessionStarted': 'session 起好了，等它说话…',
     'toast.sessionFail': '起 session 失败: {0}',
     'toast.sayWhat': '先说一下要干啥',
@@ -952,10 +986,17 @@ async function refresh() {
   try { list = (await api('/api/sessions')).sessions; }
   catch (e) {
     if (e && e.status === 401) {                       // cookie missing/expired ⇒ back to "你是谁"
-      hasUser = false; clearInterval(timer); timer = null; return showWhoAmI([]);
+      hasUser = false; clearInterval(timer); timer = null; setConn('ok'); return showWhoAmI([]);
     }
-    renderArtifacts([]); renderWait(null); if (!noteShown) showNote(t('err.noServer')); return;
+    // Transient (Wi-Fi resuming, tunnel hiccup, screen just unlocked): don't replace the
+    // whole #log with the err note on the first miss. Only after CONN_BAD_AFTER consecutive
+    // failures do we surface the full page — the dot has been amber the whole time.
+    const sustained = noteConnFail();
+    renderArtifacts([]); renderWait(null);
+    if (sustained && !noteShown) showNote(t('err.noServer'));
+    return;
   }
+  noteConnOk();
   sessions = list || [];
   if (current && !sessions.some(s => s.id === current)) current = null;
   if (!current && sessions.length) current = sessions[0].id;
@@ -965,8 +1006,8 @@ async function refresh() {
     if (!noteShown || logSig !== 'note') showNewSession('<b>' + t('newSession.none') + '</b>');
     return;
   }
-  try { const data = await api('/api/sessions/' + current); renderLog(data.turns || []); renderArtifacts(data.artifacts || []); renderWait(data); renderMode(data.mode); }
-  catch (e) { /* transient, retry next tick */ }
+  try { const data = await api('/api/sessions/' + current); renderLog(data.turns || []); renderArtifacts(data.artifacts || []); renderWait(data); renderMode(data.mode); noteConnOk(); }
+  catch (e) { /* transient, retry next tick — top-level /api/sessions already succeeded so don't flip the dot */ }
 }
 
 async function sendMsg() {
@@ -1081,6 +1122,21 @@ document.addEventListener('visibilitychange', () => {
   clearInterval(timer);
   if (!document.hidden && hasUser) startPolling();
 });
+
+// Tap the connection dot ⇒ toast how long since the last good poll. Quiet diagnostic;
+// the dot's color already tells the story, the toast just gives the exact delta.
+connEl.addEventListener('click', () => {
+  const secs = Math.max(0, Math.round((Date.now() - connOkAt) / 1000));
+  if (!navigator.onLine) return toast(t('conn.offline'));
+  const key = connFails >= CONN_BAD_AFTER ? 'conn.bad' : (connFails > 0 ? 'conn.warn' : 'conn.ok');
+  toast(t(key, secs));
+});
+
+// The phone's own network stack tells us when Wi-Fi/cellular goes away — flip the dot
+// red immediately (don't wait for 3 polls to fail) and when it comes back, refresh once
+// right away instead of waiting up to 2s for the next interval tick.
+window.addEventListener('offline', () => { connFails = CONN_BAD_AFTER; setConn('bad'); });
+window.addEventListener('online',  () => { if (hasUser) refresh(); });
 </script>
 </body>
 </html>
