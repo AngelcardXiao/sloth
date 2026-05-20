@@ -14,6 +14,7 @@ import { detectArtifacts, isPreviewable } from './src/artifacts.mjs';
 import { readWaitState, claudeIdFromTranscript } from './src/waiting.mjs';
 import { writeSessionState } from './src/state-snapshot.mjs';
 import { planAutoWake, AUTOWAKE_MAX } from './src/autowake.mjs';
+import { vapidPublicKeyB64u, addSubscription, removeSubscription, sendNotification } from './src/push.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 7878;
@@ -189,6 +190,37 @@ function safeUploadName(rawName, mime) {
 
 const SESSION_ROUTE = /^\/api\/sessions\/([a-z0-9]+)(?:\/(input|key|kill|upload|start|pty|permission|mode))?$/i;
 
+// v0.5.0 — lock-screen push. Per-session memory of the last permission prompt we already
+// pushed for, so a prompt sitting unanswered doesn't fire one notification per poll. The
+// fingerprint is the question text + the joined option labels; if either changes, we
+// treat it as a new prompt. Cleared when the prompt is gone, so the next prompt pushes.
+const _lastPushFp = new Map();
+function permFingerprint(perm) {
+  if (!perm) return null;
+  const opts = (perm.options || []).map((o) => `${o.n}.${o.label}`).join('|');
+  return `${perm.question}::${opts}`;
+}
+function maybePushPermission(s, summ) {
+  if (summ.status !== 'waiting' || !summ.permission || !s.owner) {
+    if (summ.status !== 'waiting' || !summ.permission) _lastPushFp.delete(s.id);
+    return;
+  }
+  const fp = permFingerprint(summ.permission);
+  if (_lastPushFp.get(s.id) === fp) return;
+  _lastPushFp.set(s.id, fp);
+  // Fire-and-forget. sendNotification never throws and auto-prunes dead subscriptions;
+  // a push failure must not stall the heartbeat or the GET handler that called us.
+  const body = (summ.permission.body || []).slice(0, 3).join(' · ');
+  const title = 'Claude wants permission';
+  const subtitle = summ.permission.question || 'A tool call is waiting on you';
+  sendNotification(s.owner, {
+    title, body: subtitle + (body ? '\n' + body : ''),
+    tag: 'perm-' + s.id,
+    url: '/?session=' + s.id,
+    sessionId: s.id,
+  }).catch(() => {});
+}
+
 // Vendored static assets (xterm.js + css for the live-screen mirror). Read-only, served
 // only from public/vendor/ — the path is sanitized so it can't escape that directory.
 const VENDOR_DIR = join(__dirname, 'public', 'vendor');
@@ -275,9 +307,69 @@ const server = createServer(async (req, res) => {
       if (!user) return sendJson(res, 401, { error: 'no user' });
       return sendJson(res, 200, { projects: listKnownProjects() });
     }
+    // Web Push (v0.5.0): the phone calls these to learn the server's VAPID public key
+    // and to register / drop a PushSubscription. The subscription store is keyed by user,
+    // so a future multi-soul setup pushes only to the right person's devices.
+    if (req.method === 'GET' && pathname === '/api/push/vapid-public-key') {
+      return sendJson(res, 200, { key: vapidPublicKeyB64u() });
+    }
+    if (req.method === 'POST' && pathname === '/api/push/subscribe') {
+      if (!user) return sendJson(res, 401, { error: 'no user' });
+      const body = await readBody(req);
+      const r = addSubscription(user, body && body.subscription);
+      return sendJson(res, r.ok ? 200 : 400, r);
+    }
+    if (req.method === 'POST' && pathname === '/api/push/unsubscribe') {
+      if (!user) return sendJson(res, 401, { error: 'no user' });
+      const body = await readBody(req);
+      const ep = body && typeof body.endpoint === 'string' ? body.endpoint : '';
+      if (!ep) return sendJson(res, 400, { error: 'endpoint is required' });
+      const r = removeSubscription(user, ep);
+      return sendJson(res, 200, r);
+    }
+    // PWA manifest — Safari on iOS needs this (plus an apple-touch-icon and the page added
+    // to the Home Screen) before pushManager.subscribe() will work.
+    if (req.method === 'GET' && pathname === '/manifest.webmanifest') {
+      const m = {
+        name: 'Lie-Down Work Mode',
+        short_name: 'Sloth',
+        start_url: '/',
+        display: 'standalone',
+        background_color: '#0f1115',
+        theme_color: '#0f1115',
+        icons: [
+          { src: '/icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' },
+        ],
+      };
+      res.writeHead(200, { 'content-type': 'application/manifest+json; charset=utf-8', 'cache-control': 'max-age=3600' });
+      return res.end(JSON.stringify(m));
+    }
+    // Service worker root: must be served from the same origin, with a no-cache header so
+    // updates land on the next page load. The /sw.js path is the scope ceiling (root).
+    if (req.method === 'GET' && pathname === '/sw.js') {
+      const abs = join(__dirname, 'public', 'sw.js');
+      let buf; try { buf = readFileSync(abs); } catch { return sendJson(res, 404, { error: 'not found' }); }
+      res.writeHead(200, {
+        'content-type': 'text/javascript; charset=utf-8',
+        'cache-control': 'no-store',
+        'service-worker-allowed': '/',
+      });
+      return res.end(buf);
+    }
+    if (req.method === 'GET' && pathname === '/icon.svg') {
+      const abs = join(__dirname, 'public', 'icon.svg');
+      let buf; try { buf = readFileSync(abs); } catch { return sendJson(res, 404, { error: 'not found' }); }
+      res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'max-age=86400' });
+      return res.end(buf);
+    }
     if (pathname === '/api/sessions') {
       if (!user) return sendJson(res, 401, { error: 'no user' });
-      if (req.method === 'GET') return sendJson(res, 200, { sessions: allSessions().filter(s => s.owner === user).map(sessSummary) });
+      if (req.method === 'GET') {
+        const list = allSessions().filter(s => s.owner === user).map((s) => {
+          const summ = sessSummary(s); maybePushPermission(s, summ); return summ;
+        });
+        return sendJson(res, 200, { sessions: list });
+      }
       if (req.method === 'POST') {
         const body = await readBody(req);
         const cwd = typeof body.cwd === 'string' ? body.cwd.trim() : '';
@@ -310,6 +402,7 @@ const server = createServer(async (req, res) => {
 
       if (req.method === 'GET' && !action) {
         const summ = sessSummary(s);          // resolves s.transcriptPath as a side effect
+        maybePushPermission(s, summ);
         const turns = s.transcriptPath ? readRecentTurns(s.transcriptPath, 25) : [];
         const artifacts = s.transcriptPath ? decorateArtifacts(detectArtifacts(s.transcriptPath, s.cwd)) : [];
         return sendJson(res, 200, { ...summ, turns, artifacts, transcriptPath: s.transcriptPath });
@@ -415,6 +508,7 @@ setInterval(() => {
   for (const s of allSessions()) {
     try {
       const summ = sessSummary(s);                                         // resolves s.transcriptPath
+      maybePushPermission(s, summ);
       const turns = s.transcriptPath ? readRecentTurns(s.transcriptPath, 12) : [];
 
       // Most recent assistant turn = the session's last real progress. A nudge only

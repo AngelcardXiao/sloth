@@ -9,6 +9,9 @@
 <meta name="apple-mobile-web-app-title" content="Sloth Mode">
 <meta name="theme-color" content="#0f1115">
 <title>Sloth Mode</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon.svg">
+<link rel="icon" type="image/svg+xml" href="/icon.svg">
 <link rel="stylesheet" href="/vendor/xterm.css">
 <style>
   :root { color-scheme: dark; --bg:#0f1115; --panel:#181b22; --line:#2a2f3a; --fg:#e8eaf0; --dim:#9aa3b2; --me:#1f3a5f; --acc:#7cc4ff; --warn:#ffc24a; --ok:#62d27a; }
@@ -86,6 +89,19 @@
   #artbar.show { display:flex; }
   #artbar button { flex:0 0 auto; max-width:62vw; padding:7px 12px; border-radius:8px; background:var(--bg); border:1px solid var(--acc); color:var(--acc); font-size:14px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #artbar button.clr { color:var(--dim); border-color:var(--line); padding:7px 10px; }
+
+  /* ---- push banner (v0.5.0): a one-time prompt to enable lock-screen notifications.
+     Sits between the tab header and the chat log. Hidden by default; shown only when the
+     browser supports Web Push AND the page is not yet subscribed AND the user hasn't
+     dismissed it. Skinned to look like #wait so it doesn't feel like an ad. ---- */
+  #pushbar { display:none; padding:9px 12px; gap:10px; align-items:center;
+    background:#10243a; color:#d3e3f3; border-bottom:1px solid #22405c; font-size:14.5px; line-height:1.4; }
+  #pushbar.show { display:flex; }
+  #pushbar .ttl { flex:1; }
+  #pushbar .ttl b { color:#a9d3f5; }
+  #pushbar button { flex:0 0 auto; padding:7px 12px; border-radius:9px; border:none;
+    background:var(--acc); color:#06223b; font-weight:700; font-size:14px; }
+  #pushbar button.dim { background:transparent; color:var(--dim); border:1px solid var(--line); font-weight:400; }
 
   /* ---- waiting indicator: a session blocked on the user (permission / input prompt), surfaced
      via the Notification hook → status file → server. Pulsing amber dot on the tab + a banner. ---- */
@@ -241,6 +257,11 @@
 <body>
 <div id="connbar" role="status" aria-label="connection status"></div>
 <header><div id="tabs"></div></header>
+<div id="pushbar" role="status">
+  <span class="ttl" id="pushbar-text"></span>
+  <button id="pushbar-go"></button>
+  <button id="pushbar-x" class="dim" aria-label="dismiss">✕</button>
+</div>
 <main id="log"></main>
 <div id="wait" hidden></div>
 <div id="artbar"></div>
@@ -388,6 +409,12 @@ const I18N = {
     'whoami.orPick': '— or pick an existing one —',
     'whoami.need': 'Type a name first',
     'whoami.fail': "Couldn't set that name: {0}",
+    'push.title': '<b>🔔 Lock-screen notifications</b> — get pinged when claude needs your OK.',
+    'push.go': 'Enable',
+    'push.iosHint': "Add this page to your Home Screen first (Share → Add to Home Screen), then open it from the icon — Apple only allows push from there.",
+    'push.permDenied': "Notifications were blocked. Open iOS Settings → Notifications → Sloth Mode to re-enable.",
+    'push.subscribed': 'Lock-screen notifications are on.',
+    'push.subFail': "Couldn't enable notifications: {0}",
   },
   zh: {
     'key.reload': '⟳ 刷新',   'key.close': '✕ 关闭',   'key.photo': '📷 图片',
@@ -460,6 +487,12 @@ const I18N = {
     'whoami.orPick': '— 或选一个已有的 —',
     'whoami.need': '先输入一个名字',
     'whoami.fail': '设置名字失败: {0}',
+    'push.title': '<b>🔔 锁屏推送</b> — claude 要审批时直接推到锁屏。',
+    'push.go': '开启',
+    'push.iosHint': '先把这个页面「分享 → 添加到主屏幕」，然后从主屏图标打开它 —— iPhone 只在 PWA 里允许推送。',
+    'push.permDenied': '通知被拦了。去 iOS 设置 → 通知 → Sloth Mode 重新打开。',
+    'push.subscribed': '锁屏推送已开启。',
+    'push.subFail': '开启失败: {0}',
   },
 };
 let lang = 'en';
@@ -487,6 +520,8 @@ function setLang(l) {
   renderMode(curMode);
   tabsSig = ''; logSig = ''; artSig = ''; waitSig = ''; noteShown = false;
   toast(t('toast.lang'));
+  // Push banner uses innerHTML (has a <b>), so the generic data-i18n sweep skips it.
+  if (typeof pushApplyLang === 'function') pushApplyLang();
   renderTabs(); refresh();
 }
 
@@ -1137,6 +1172,78 @@ connEl.addEventListener('click', () => {
 // right away instead of waiting up to 2s for the next interval tick.
 window.addEventListener('offline', () => { connFails = CONN_BAD_AFTER; setConn('bad'); });
 window.addEventListener('online',  () => { if (hasUser) refresh(); });
+
+// ---- v0.5.0 lock-screen push (Web Push + VAPID). The page registers /sw.js, asks the
+// server for the VAPID public key, calls pushManager.subscribe(), and posts the resulting
+// PushSubscription to /api/push/subscribe. iOS only allows this from a Home-Screen PWA;
+// when we detect Safari-iOS without standalone display, we show the "Add to Home Screen"
+// hint inline instead of letting subscribe() throw a confusing error. ----
+const pushBar = $('#pushbar'), pushTxt = $('#pushbar-text'), pushGo = $('#pushbar-go'), pushX = $('#pushbar-x');
+function pushApplyLang() {
+  if (!pushTxt) return;
+  pushTxt.innerHTML = t('push.title');
+  pushGo.textContent = t('push.go');
+}
+function showPushBar() { pushApplyLang(); pushBar.classList.add('show'); glassLayout(); }
+function hidePushBar() { pushBar.classList.remove('show'); glassLayout(); }
+function urlBase64ToUint8Array(s) {
+  const pad = '='.repeat((4 - (s.length % 4)) % 4);
+  const b64 = (s + pad).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(b64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+async function initPush() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || typeof Notification === 'undefined') return;
+  let reg;
+  try { reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' }); }
+  catch { return; }
+  try { await navigator.serviceWorker.ready; } catch {}
+  const existing = await reg.pushManager.getSubscription().catch(() => null);
+  if (existing) {
+    // Refresh the server-side record on every launch (the push service can rotate the endpoint
+    // without telling the client — re-posting the current sub keeps the store accurate).
+    try {
+      await api('/api/push/subscribe', { method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ subscription: existing.toJSON() }) });
+    } catch {}
+    hidePushBar();
+    return;
+  }
+  let dismissed = false; try { dismissed = localStorage.getItem('liedown.push.dismissed') === '1'; } catch {}
+  if (!dismissed) showPushBar();
+}
+async function enablePushFlow() {
+  const isiOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+  if (isiOS && !standalone) { toast(t('push.iosHint')); return; }
+  let perm;
+  try { perm = await Notification.requestPermission(); } catch (e) { toast(t('push.subFail', e.message)); return; }
+  if (perm !== 'granted') { toast(t('push.permDenied')); return; }
+  try {
+    const r = await api('/api/push/vapid-public-key');
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(r.key),
+    });
+    await api('/api/push/subscribe', { method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ subscription: sub.toJSON() }) });
+    hidePushBar();
+    toast(t('push.subscribed'));
+  } catch (e) { toast(t('push.subFail', (e && e.message) || e)); }
+}
+if (pushGo) pushGo.addEventListener('click', enablePushFlow);
+if (pushX)  pushX .addEventListener('click', () => { try { localStorage.setItem('liedown.push.dismissed', '1'); } catch {} hidePushBar(); });
+// Run after boot so the user cookie is established (subscribe() endpoint requires it).
+// boot() is async-fire-and-forget above; give it one tick + then poll until hasUser flips.
+(function waitForUserThenInitPush() {
+  if (hasUser) { initPush(); return; }
+  setTimeout(waitForUserThenInitPush, 600);
+})();
 </script>
 </body>
 </html>

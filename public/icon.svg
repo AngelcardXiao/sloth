@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Sloth Mode">
+  <rect width="512" height="512" rx="112" fill="#0f1115"/>
+  <g transform="translate(96 112)">
+    <rect x="0" y="0" width="320" height="288" rx="36" fill="#1a1f2a"/>
+    <rect x="20" y="22" width="280" height="244" rx="22" fill="#06223b"/>
+    <g fill="#7cc4ff">
+      <rect x="44" y="58" width="180" height="14" rx="7"/>
+      <rect x="44" y="92" width="232" height="14" rx="7" opacity="0.75"/>
+      <rect x="44" y="126" width="156" height="14" rx="7" opacity="0.55"/>
+    </g>
+    <g transform="translate(204 168)" fill="#7cc4ff">
+      <path d="M0 38 V12 a12 12 0 0 1 24 0 v26 h12 l-24 28 -24 -28 z" opacity="0.95"/>
+    </g>
+  </g>
+</svg>
