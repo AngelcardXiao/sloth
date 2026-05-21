@@ -15,6 +15,7 @@ import { readWaitState, claudeIdFromTranscript } from './src/waiting.mjs';
 import { writeSessionState } from './src/state-snapshot.mjs';
 import { planAutoWake, AUTOWAKE_MAX } from './src/autowake.mjs';
 import { vapidPublicKeyB64u, addSubscription, removeSubscription, sendNotification } from './src/push.mjs';
+import { planAnomalyPush } from './src/notify.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 7878;
@@ -218,6 +219,34 @@ function maybePushPermission(s, summ) {
     tag: 'perm-' + s.id,
     url: '/?session=' + s.id,
     sessionId: s.id,
+  }).catch(() => {});
+}
+
+// v0.6.0 — anomaly push. The highest-value trigger per the user's workflow (she runs N
+// sessions in parallel and corrects them in flight; what lets her step away is "the AI
+// flags when it goes off the rails", not "it tells me it finished"). This rides the
+// stuck/auto-wake signals the heartbeat ALREADY computes — no Claude Code hook, no
+// settings.json change. Per-session state machine so each stuck episode pushes at most
+// twice: once when it goes quiet, once if auto-wake exhausts its retries. Cleared when the
+// session recovers (status leaves 'stuck'), so a later relapse pushes again.
+//   'stuck'      — pushed the "gone quiet" card
+//   'escalated'  — pushed the "auto-wake gave up" card (a strict escalation of 'stuck')
+const _anomalyPush = new Map();
+function maybePushAnomaly(s, summ) {
+  if (!s.owner) return;
+  const escalated = !!(summ.autoWake && summ.autoWake.escalated);
+  const plan = planAnomalyPush(_anomalyPush.get(s.id), { status: summ.status, escalated });
+  if (plan.next === null) _anomalyPush.delete(s.id);
+  else _anomalyPush.set(s.id, plan.next);
+  if (!plan.push) return;
+  const name = basename(s.cwd) || s.cwd || 'session';
+  const payload = plan.kind === 'escalated'
+    ? { title: '⚠ ' + name + ' — auto-wake gave up',
+        body: 'Auto-retry hit its limit and the session is still stuck. It needs you to step in.' }
+    : { title: '⚠ ' + name + ' — gone quiet',
+        body: 'No movement for ' + (summ.stuckMinutes || 8) + ' min — it may have hung. Auto-wake is trying to revive it.' };
+  sendNotification(s.owner, {
+    ...payload, tag: 'anomaly-' + s.id, url: '/?session=' + s.id, sessionId: s.id,
   }).catch(() => {});
 }
 
@@ -527,6 +556,7 @@ setInterval(() => {
       if (summ.status === 'stuck') {
         summ.autoWake = { count: plan.count, max: AUTOWAKE_MAX, escalated: plan.escalated };
       }
+      maybePushAnomaly(s, summ);   // after summ.autoWake is populated — escalation depends on it
 
       writeSessionState(s, summ, turns);
     } catch { /* skip this session this beat — try again next heartbeat */ }
